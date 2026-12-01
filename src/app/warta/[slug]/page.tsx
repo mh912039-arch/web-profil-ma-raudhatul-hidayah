@@ -168,6 +168,9 @@ export async function generateMetadata({
   return {
     title: `${article.title} — Warta MA Raudlatul Hidayah`,
     description: article.summary,
+    alternates: {
+      canonical: `https://www.masraudlatulhidayah.sch.id/warta/${article.slug}`,
+    },
     openGraph: {
       title: article.title,
       description: article.summary,

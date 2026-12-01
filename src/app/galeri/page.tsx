@@ -9,6 +9,9 @@ import { ImagePlus } from 'lucide-react';
 export const metadata: Metadata = {
   title: 'Galeri Foto Kegiatan — MA Raudlatul Hidayah',
   description: 'Dokumentasi visual kegiatan belajar, perpustakaan, halaman sekolah, dan agenda siswa MA Raudlatul Hidayah.',
+  alternates: {
+    canonical: 'https://www.masraudlatulhidayah.sch.id/galeri',
+  },
 };
 
 export default function GaleriPage() {

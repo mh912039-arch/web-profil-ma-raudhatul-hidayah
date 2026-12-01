@@ -278,6 +278,7 @@ export async function POST(request: Request) {
       revalidatePath(`/warta/${slug}`);
       revalidatePath('/');
       revalidatePath('/admin');
+      revalidatePath('/sitemap.xml');
     } catch {}
 
     return NextResponse.json({ success: true, article: newArticle }, { headers: noCacheHeaders });
@@ -353,6 +354,7 @@ export async function DELETE(request: Request) {
       if (slug) revalidatePath(`/warta/${slug}`);
       revalidatePath('/');
       revalidatePath('/admin');
+      revalidatePath('/sitemap.xml');
     } catch {}
 
     return NextResponse.json({ success: true, id, slug }, { headers: noCacheHeaders });
