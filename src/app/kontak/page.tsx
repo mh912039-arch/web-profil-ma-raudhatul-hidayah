@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import { StitchNavbar } from '@/components/layout/StitchNavbar';
 import { StitchFooter } from '@/components/layout/StitchFooter';
-import { supabase } from '@/lib/supabaseClient';
 import { MapPin, Phone, Mail, Send, CheckCircle2, AlertCircle, Navigation, PhoneCall } from 'lucide-react';
 import { TurnstileWidget } from '@/components/ui/TurnstileWidget';
 

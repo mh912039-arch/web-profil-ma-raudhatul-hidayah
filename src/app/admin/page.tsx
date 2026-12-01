@@ -24,7 +24,6 @@ import { MobileBottomNav } from '@/components/admin/MobileBottomNav';
 import { PortalOverviewTab } from '@/components/admin/tabs/PortalOverviewTab';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { IdleTimeoutModal } from '@/components/auth/IdleTimeoutModal';
-import { supabase } from '@/lib/supabaseClient';
 import { clearProfileCache } from '@/lib/publicProfileClient';
 import { playNotificationSound } from '@/lib/notificationSound';
 import { checkIsDeveloper } from '@/lib/isDeveloperClient';
