@@ -98,11 +98,13 @@ export function NewsCarouselSection() {
     let isMounted = true;
     async function fetchLatestNews() {
       try {
-        const res = await fetch('/api/articles');
+        const res = await fetch(`/api/articles?_t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok && isMounted) {
           const json = await res.json();
           if (Array.isArray(json) && json.length > 0) {
-            const mapped: NewsItem[] = json.map((art: any) => ({
+            const publishedOnly = json.filter((art: any) => art.is_published !== false);
+            const sourceList = publishedOnly.length > 0 ? publishedOnly : json;
+            const mapped: NewsItem[] = sourceList.map((art: any) => ({
               id: art.id || art.slug,
               title: art.title,
               date: art.date || 'Terbaru',
@@ -118,21 +120,10 @@ export function NewsCarouselSection() {
       }
     }
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(fetchLatestNews, { timeout: 12000 });
-      return () => {
-        isMounted = false;
-        try {
-          (window as any).cancelIdleCallback(handle);
-        } catch (_) {}
-      };
-    } else {
-      const timer = setTimeout(fetchLatestNews, 10000);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    fetchLatestNews();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const scroll = (direction: 'left' | 'right') => {

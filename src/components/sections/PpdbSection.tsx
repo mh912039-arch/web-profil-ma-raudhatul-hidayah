@@ -73,7 +73,7 @@ export function PpdbSection({ onOpenRegister }: PpdbSectionProps) {
 
     async function fetchPpdbData() {
       try {
-        const res = await fetch('/api/ppdb', { cache: 'no-store' });
+        const res = await fetch(`/api/ppdb?_t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           setData(json);
@@ -88,11 +88,7 @@ export function PpdbSection({ onOpenRegister }: PpdbSectionProps) {
       }
     }
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(fetchPpdbData, { timeout: 12000 });
-    } else {
-      setTimeout(fetchPpdbData, 10000);
-    }
+    fetchPpdbData();
 
     // Listen to local storage updates if updated from admin tab
     const handleStorage = (e: StorageEvent) => {

@@ -92,38 +92,24 @@ export const TeachersCarouselSection: React.FC<TeachersCarouselSectionProps> = (
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Fetch updated teachers from API during idle time
+  // Fetch updated teachers immediately with no-store
   useEffect(() => {
     let isMounted = true;
-    const syncTeachers = () => {
-      fetch('/api/teachers')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (isMounted && Array.isArray(data) && data.length > 0) {
-            const active = data.filter((t: any) => t.is_active !== false);
-            if (active.length > 0) {
-              setTeachers(active);
-            }
+    fetch(`/api/teachers?_t=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && Array.isArray(data) && data.length > 0) {
+          const active = data.filter((t: any) => t.is_active !== false);
+          if (active.length > 0) {
+            setTeachers(active);
           }
-        })
-        .catch((err) => console.warn('TeachersCarousel sync notice:', err));
-    };
+        }
+      })
+      .catch((err) => console.warn('TeachersCarousel sync notice:', err));
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(syncTeachers, { timeout: 12000 });
-      return () => {
-        isMounted = false;
-        try {
-          (window as any).cancelIdleCallback(handle);
-        } catch (_) {}
-      };
-    } else {
-      const timer = setTimeout(syncTeachers, 10000);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Responsive items count using matchMedia (prevents forced reflow)

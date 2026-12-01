@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import fs from 'fs/promises';
 import path from 'path';
 import { supabaseServer } from '@/lib/supabaseServer';
@@ -193,6 +194,14 @@ export async function POST(request: Request) {
       // Safely ignore EROFS on Vercel
     }
 
+    try {
+      revalidatePath('/prestasi');
+      revalidatePath('/akademik/foto-juara');
+      revalidatePath('/galeri');
+      revalidatePath('/');
+      revalidatePath('/admin');
+    } catch {}
+
     return NextResponse.json({
       success: true,
       message: 'Foto juara berhasil disimpan dan langsung diterapkan ke web profil.',
@@ -259,6 +268,14 @@ export async function DELETE(request: Request) {
       photos = photos.filter((p) => String(p.id) !== String(id) && p.title !== id);
       await fs.writeFile(dataFilePath, JSON.stringify(photos, null, 2), 'utf-8');
     } catch (err) {}
+
+    try {
+      revalidatePath('/prestasi');
+      revalidatePath('/akademik/foto-juara');
+      revalidatePath('/galeri');
+      revalidatePath('/');
+      revalidatePath('/admin');
+    } catch {}
 
     return NextResponse.json({
       success: true,

@@ -56,34 +56,20 @@ export function StitchFooter() {
 
   useEffect(() => {
     let isMounted = true;
-    const syncFooter = () => {
-      fetchPublicProfile().then((data) => {
-        if (isMounted && data?.profile) {
-          setProfile((prev) => ({
-            ...prev,
-            ...data.profile,
-            accreditation: data.profile.accreditation || prev.accreditation,
-            npsn: data.profile.npsn || prev.npsn,
-          }));
-        }
-      });
-    };
+    fetchPublicProfile().then((data) => {
+      if (isMounted && data?.profile) {
+        setProfile((prev) => ({
+          ...prev,
+          ...data.profile,
+          accreditation: data.profile.accreditation || prev.accreditation,
+          npsn: data.profile.npsn || prev.npsn,
+        }));
+      }
+    });
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(syncFooter, { timeout: 12000 });
-      return () => {
-        isMounted = false;
-        try {
-          (window as any).cancelIdleCallback(handle);
-        } catch (_) {}
-      };
-    } else {
-      const timer = setTimeout(syncFooter, 10000);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   return (

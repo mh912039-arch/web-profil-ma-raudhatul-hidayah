@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import { supabaseAdmin } from '@/lib/supabaseClient';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, getServerSession } from '@/lib/auth';
 import { checkEndpointRateLimit } from '@/lib/rateLimiter';
 import { sanitizeText, sanitizeEmail, sanitizePhone } from '@/lib/sanitizer';
 import { contactFormSchema } from '@/lib/schemas';
@@ -12,6 +12,12 @@ const dataFilePath = path.join(process.cwd(), 'src', 'data', 'messagesData.json'
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const noCacheHeaders = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+  Pragma: 'no-cache',
+  Expires: '0',
+};
 
 export interface ContactMessage {
   id: string;
@@ -55,7 +61,7 @@ export async function GET(request: Request) {
         await fs.writeFile(dataFilePath, JSON.stringify(supaMapped, null, 2), 'utf-8');
       } catch (_) {}
 
-      return NextResponse.json(supaMapped);
+      return NextResponse.json(supaMapped, { headers: noCacheHeaders });
     }
   } catch (supaErr) {
     console.warn('Supabase fetch failed for contact messages:', supaErr);
@@ -70,29 +76,35 @@ export async function GET(request: Request) {
     console.warn('Could not read messagesData.json:', err);
   }
 
-  return NextResponse.json(localMessages);
+  return NextResponse.json(localMessages, { headers: noCacheHeaders });
 }
 
 export async function POST(request: Request) {
   try {
+    // Cek sesi admin: pencatatan manual dari panel Admin tidak dibatasi rate limit/CAPTCHA
+    const session = await getServerSession(request);
+    const isAdmin = session?.role === 'admin';
+
     // 0. Proteksi Batas Frekuensi Pengiriman Pesan Kontak (Anti Spam Flooding)
     const cfIp = request.headers.get('cf-connecting-ip');
     const forwarded = request.headers.get('x-forwarded-for');
     const realIp = request.headers.get('x-real-ip');
     const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
 
-    const rateCheck = checkEndpointRateLimit(clientIp, 'contact', 5, 15 * 60);
-    if (!rateCheck.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `Terlalu banyak pengiriman pesan. Demi keamanan, silakan tunggu ${Math.ceil(rateCheck.retryAfterSeconds / 60)} menit sebelum mengirim pesan kembali.`,
-        },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) },
-        }
-      );
+    if (!isAdmin) {
+      const rateCheck = checkEndpointRateLimit(clientIp, 'contact', 5, 15 * 60);
+      if (!rateCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Terlalu banyak pengiriman pesan. Demi keamanan, silakan tunggu ${Math.ceil(rateCheck.retryAfterSeconds / 60)} menit sebelum mengirim pesan kembali.`,
+          },
+          {
+            status: 429,
+            headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) },
+          }
+        );
+      }
     }
 
     const body = await request.json().catch(() => null);
@@ -121,23 +133,25 @@ export async function POST(request: Request) {
     const validData = validation.data;
 
     // Anti-Bot Honeypot Protection: tolak bot pengirim spam secara otomatis
-    if (validData.hp_website || validData.bot_field || validData.website) {
+    if (!isAdmin && (validData.hp_website || validData.bot_field || validData.website)) {
       return NextResponse.json({
         success: true,
         message: 'Pesan berhasil dikirim dan tersimpan.',
       });
     }
 
-    // 2. Proteksi Cloudflare Turnstile Smart CAPTCHA
-    const turnstileResult = await verifyTurnstileToken(validData.turnstileToken, clientIp);
-    if (!turnstileResult.success) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: turnstileResult.message || 'Verifikasi keamanan (CAPTCHA) gagal. Silakan verifikasi ulang.',
-        },
-        { status: 403 }
-      );
+    // 2. Proteksi Cloudflare Turnstile Smart CAPTCHA (untuk pengunjung publik)
+    if (!isAdmin) {
+      const turnstileResult = await verifyTurnstileToken(validData.turnstileToken, clientIp);
+      if (!turnstileResult.success) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: turnstileResult.message || 'Verifikasi keamanan (CAPTCHA) gagal. Silakan verifikasi ulang.',
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // 3. Sanitasi Karakter & Proteksi Anti-XSS

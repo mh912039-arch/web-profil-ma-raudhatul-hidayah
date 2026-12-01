@@ -43,34 +43,20 @@ export function StitchNavbar() {
 
   useEffect(() => {
     let isMounted = true;
-    const syncNav = () => {
-      fetchPublicProfile().then((data) => {
-        if (isMounted && data?.profile) {
-          setNavProfile({
-            phone: data.profile.phone || '0817-6614-723',
-            whatsapp: data.profile.whatsapp || '628176614723',
-            email: data.profile.email || 'info@maraudlatulhidayah.sch.id',
-            hoursWeekdays: data.profile.hoursWeekdays || '07.00 - 15.30 WIB',
-          });
-        }
-      });
-    };
+    fetchPublicProfile().then((data) => {
+      if (isMounted && data?.profile) {
+        setNavProfile({
+          phone: data.profile.phone || '0817-6614-723',
+          whatsapp: data.profile.whatsapp || '628176614723',
+          email: data.profile.email || 'info@maraudlatulhidayah.sch.id',
+          hoursWeekdays: data.profile.hoursWeekdays || '07.00 - 15.30 WIB',
+        });
+      }
+    });
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(syncNav, { timeout: 12000 });
-      return () => {
-        isMounted = false;
-        try {
-          (window as any).cancelIdleCallback(handle);
-        } catch (_) {}
-      };
-    } else {
-      const timer = setTimeout(syncNav, 10000);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   useEffect(() => {
