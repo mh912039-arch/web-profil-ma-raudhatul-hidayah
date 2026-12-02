@@ -222,7 +222,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="text-[11px] font-semibold text-slate-500 block uppercase">Project ID</span>
                 <span className="font-mono text-[13px] font-bold text-slate-800 truncate block mt-0.5">
-                  zzgobrlhnnqvspuwugkz
+                  znklwaezmonwyuozlmfs
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">

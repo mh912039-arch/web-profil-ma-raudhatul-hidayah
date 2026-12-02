@@ -28,7 +28,7 @@ const nextConfig = {
         hostname: 'picsum.photos',
       },
     ],
-    domains: ['images.unsplash.com', 'picsum.photos', 'zzgobrlhnnqvspuwugkz.supabase.co'],
+    domains: ['images.unsplash.com', 'picsum.photos', 'znklwaezmonwyuozlmfs.supabase.co'],
   },
   experimental: {
     optimizePackageImports: ['lucide-react', 'framer-motion'],

@@ -1,16 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://zzgobrlhnnqvspuwugkz.supabase.co';
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://znklwaezmonwyuozlmfs.supabase.co';
 
-const defaultServiceRoleKey =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp6Z29icmxobm5xdnNwdXd1Z2t6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTM1MzY4NywiZXhwIjoyMTA2OTI5Njg3fQ.s9M2c-_EIg0dbqTCPHU7p87ALePVXXtFtawjASxWzXo';
-
-const serviceRoleKey =
+const serviceKey =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  defaultServiceRoleKey;
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  'sb_publishable_NGSpNxdXyrGEOreUv8fODA_bHUsfMeE';
 
 // Service role client bypasses RLS for administrative backend operations
-export const supabaseServer = createClient(supabaseUrl, serviceRoleKey, {
+export const supabaseServer = createClient(supabaseUrl, serviceKey, {
   auth: {
     persistSession: false,
     autoRefreshToken: false,

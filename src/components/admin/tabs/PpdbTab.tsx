@@ -170,7 +170,7 @@ export const PpdbTab: React.FC<PpdbTabProps> = ({
 
   const handleResetDefaultPoster = () => {
     markDirty();
-    const defaultUrl = 'https://zzgobrlhnnqvspuwugkz.supabase.co/storage/v1/object/public/articles/img-1793069689752-1bguos.jpeg';
+    const defaultUrl = 'https://znklwaezmonwyuozlmfs.supabase.co/storage/v1/object/public/articles/img-1793069689752-1bguos.jpeg';
     setFormData((prev) => ({
       ...prev,
       posterUrl: defaultUrl,
