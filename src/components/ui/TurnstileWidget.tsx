@@ -47,7 +47,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
   className = '',
   theme = 'light',
   action,
-  appearance = 'interaction-only',
+  appearance = 'always',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
