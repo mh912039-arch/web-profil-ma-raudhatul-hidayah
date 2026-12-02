@@ -8,7 +8,7 @@ const VAPID_PUBLIC_KEY =
 const VAPID_PRIVATE_KEY =
   process.env.VAPID_PRIVATE_KEY || 'sXDwp7h0vJR6rzh2vMIvAjOazfK4S-GBbDO06jSHiBY';
 
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:pkm28979@gmail.com';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:info@masraudlatulhidayah.sch.id';
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 

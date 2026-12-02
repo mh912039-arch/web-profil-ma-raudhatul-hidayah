@@ -19,7 +19,7 @@ export async function GET() {
       success: true,
       data: lockouts,
       serverTime: Date.now(),
-      targetEmail: process.env.ADMIN_ALERT_EMAIL || 'pkm28979@gmail.com',
+      targetEmail: process.env.ADMIN_ALERT_EMAIL || 'marhidayah.official@gmail.com',
       smtpConfigured: Boolean(
         process.env.SMTP_PASS || process.env.GMAIL_APP_PASS || process.env.SMTP_PASSWORD
       ),

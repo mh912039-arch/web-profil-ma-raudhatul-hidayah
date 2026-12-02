@@ -25,7 +25,8 @@ export interface SecurityAlertResult {
 function buildSecurityAlertHtml(
   data: SecurityIncidentData,
   geo: GeoIpInfo,
-  timeFormatted: string
+  timeFormatted: string,
+  recipientEmail: string
 ): string {
   const coordText =
     geo.lat !== null && geo.lon !== null ? `${geo.lat}, ${geo.lon}` : 'Perkiraan Wilayah Kota';
@@ -139,7 +140,7 @@ function buildSecurityAlertHtml(
         Pemberitahuan Otomatis dari Security Daemon &bull; MA Raudlatul Hidayah Mauk, Kab. Tangerang
       </p>
       <p style="margin: 0;">
-        Email ini dikirimkan ke alamat darurat terdaftar: <strong style="color: #334155;">pkm28979@gmail.com</strong>
+        Email ini dikirimkan ke alamat darurat terdaftar: <strong style="color: #334155;">${recipientEmail}</strong>
       </p>
     </div>
 
@@ -214,7 +215,7 @@ export async function sendSecurityAlertEmail(
   data: SecurityIncidentData
 ): Promise<SecurityAlertResult> {
   const recipient =
-    process.env.ADMIN_ALERT_EMAIL || 'pkm28979@gmail.com';
+    process.env.ADMIN_ALERT_EMAIL || 'marhidayah.official@gmail.com';
 
   // 1. Ambil informasi geolokasi IP
   const geoInfo = await getIpGeolocation(data.ipAddress);
@@ -234,7 +235,7 @@ export async function sendSecurityAlertEmail(
   const timeFormatted = `${timeFormatter.format(new Date()).replace('.', ':')} WIB`;
 
   // 3. Bangun HTML Email
-  const htmlContent = buildSecurityAlertHtml(data, geoInfo, timeFormatted);
+  const htmlContent = buildSecurityAlertHtml(data, geoInfo, timeFormatted, recipient);
 
   // 4. Periksa transporter SMTP (Mendukung async Supabase fallback)
   const transporter = await createEmailTransporter();
@@ -257,10 +258,11 @@ export async function sendSecurityAlertEmail(
   try {
     const fromAddress =
       process.env.SMTP_FROM ||
-      `"Keamanan Portal MA Raudlatul Hidayah" <${process.env.SMTP_USER || process.env.GMAIL_USER || 'no-reply@raudlatulhidayah.sch.id'}>`;
+      `"Keamanan Portal MAS Raudlatul Hidayah" <${process.env.SMTP_USER || process.env.GMAIL_USER || 'info@masraudlatulhidayah.sch.id'}>`;
 
     const info = await transporter.sendMail({
       from: fromAddress,
+      replyTo: 'info@masraudlatulhidayah.sch.id',
       to: recipient,
       subject: `[PERINGATAN KEAMANAN] Percobaan Masuk Tidak Sah Terdeteksi (${geoInfo.city || 'Indonesia'})`,
       text: `PERINGATAN KEAMANAN MA RAUDLATUL HIDAYAH\n\nUpaya masuk tidak sah terdeteksi pada akun ${data.targetAccount}.\nAlamat IP: ${geoInfo.ip}\nLokasi: ${geoInfo.city}, ${geoInfo.region}, ${geoInfo.country}\nKoordinat: ${geoInfo.lat}, ${geoInfo.lon}\nPeta Google Maps: ${geoInfo.mapsUrl}\nPenyedia Jaringan: ${geoInfo.isp}\nWaktu: ${timeFormatted}\nStatus: Akses telah DIBLOKIR sementara selama 15 menit.`,
