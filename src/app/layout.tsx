@@ -52,9 +52,13 @@ export const metadata: Metadata = {
     images: ['/school-logo.png'],
   },
   icons: {
-    icon: '/favicon.ico',
+    icon: [
+      { url: '/favicon.ico', sizes: '48x48 96x96', type: 'image/x-icon' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/school-logo.png', sizes: '512x512', type: 'image/png' },
+    ],
     shortcut: '/favicon.ico',
-    apple: '/favicon.ico',
+    apple: '/apple-icon.png',
   },
   appleWebApp: {
     capable: true,
@@ -120,6 +124,14 @@ const schoolJsonLd = {
   ],
 };
 
+const websiteJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'MAS Raudlatul Hidayah',
+  alternateName: ['MA Raudlatul Hidayah', 'Madrasah Aliyah Swasta Raudlatul Hidayah'],
+  url: 'https://www.masraudlatulhidayah.sch.id',
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -128,6 +140,10 @@ export default function RootLayout({
   return (
     <html lang="id" className={`${playfair.variable} ${workSans.variable}`}>
       <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(schoolJsonLd) }}
