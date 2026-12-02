@@ -59,7 +59,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
 
   const siteKey =
     process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY ||
-    '0x4AAAAAAF3MWNHEzNkdoekl';
+    '0x4AAAAAAGc-aXeI4bd9LREz';
 
   // Lazy Initialization via IntersectionObserver:
   // Hindari pembuatan token Turnstile yang sia-sia jika pengunjung hanya membuka halaman

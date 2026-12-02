@@ -11,9 +11,9 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const secretKey =
-    process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '0x4AAAAAAF3MWFhDcP1uB5zA4gktcIPfD68';
+    process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '0x4AAAAAAGc-aQcsuk3aaFcdZxfY9XNuw2M';
   const siteKey =
-    process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY || '0x4AAAAAAF3MWNHEzNkdoekl';
+    process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY || '0x4AAAAAAGc-aXeI4bd9LREz';
 
   try {
     // Ping Cloudflare siteverify dengan probe sintetis
