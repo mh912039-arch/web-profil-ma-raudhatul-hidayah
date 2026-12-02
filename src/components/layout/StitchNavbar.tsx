@@ -37,7 +37,7 @@ export function StitchNavbar() {
   const [navProfile, setNavProfile] = useState({
     phone: '0817-6614-723',
     whatsapp: '628176614723',
-    email: 'info@maraudlatulhidayah.sch.id',
+    email: 'info@masraudlatulhidayah.sch.id',
     hoursWeekdays: '07.00 - 15.30 WIB',
   });
 
@@ -48,7 +48,7 @@ export function StitchNavbar() {
         setNavProfile({
           phone: data.profile.phone || '0817-6614-723',
           whatsapp: data.profile.whatsapp || '628176614723',
-          email: data.profile.email || 'info@maraudlatulhidayah.sch.id',
+          email: data.profile.email || 'info@masraudlatulhidayah.sch.id',
           hoursWeekdays: data.profile.hoursWeekdays || '07.00 - 15.30 WIB',
         });
       }

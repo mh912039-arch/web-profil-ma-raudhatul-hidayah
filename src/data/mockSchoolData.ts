@@ -134,7 +134,7 @@ export const schoolData: SchoolData = {
     city: 'Kabupaten Tangerang, Banten 15330',
     phone: '0817-6614-723',
     whatsapp: '+62 817-6614-723',
-    email: 'info@maraudlatulhidayah.sch.id',
+    email: 'info@masraudlatulhidayah.sch.id',
     operatingHours: 'Senin - Sabtu: 07.00 - 15.30 WIB',
     stats: {
       activeStudents: '450+',

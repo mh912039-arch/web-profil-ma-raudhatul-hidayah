@@ -237,7 +237,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       postalCode: data.profile?.postalCode || '15330',
       phone: data.profile?.phone || '0817-6614-723',
       whatsapp: data.profile?.whatsapp || '628176614723',
-      email: data.profile?.email || 'info@maraudlatulhidayah.sch.id',
+      email: data.profile?.email || 'info@masraudlatulhidayah.sch.id',
       hoursWeekdays: data.profile?.hoursWeekdays || '07.00 – 16.00 WIB',
       hoursSaturday: data.profile?.hoursSaturday || '07.00 – 12.00 WIB',
       hoursSunday: data.profile?.hoursSunday || 'Tutup Layanan Fisik',
@@ -341,7 +341,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           postalCode: data.profile.postalCode || '15330',
           phone: data.profile.phone || '0817-6614-723',
           whatsapp: data.profile.whatsapp || '628176614723',
-          email: data.profile.email || 'info@maraudhatulhidayah.sch.id',
+          email: data.profile.email || 'info@masraudlatulhidayah.sch.id',
           hoursWeekdays: data.profile.hoursWeekdays || '07.00 – 16.00 WIB',
           hoursSaturday: data.profile.hoursSaturday || '07.00 – 12.00 WIB',
           hoursSunday: data.profile.hoursSunday || 'Tutup Layanan Fisik',
@@ -1089,7 +1089,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   name="email"
                   value={formData.profile.email}
                   onChange={handleProfileChange}
-                  placeholder="info@maraudhatulhidayah.sch.id"
+                  placeholder="info@masraudlatulhidayah.sch.id"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[13px] text-slate-900"
                   required
                 />

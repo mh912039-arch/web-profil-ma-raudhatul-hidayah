@@ -48,7 +48,7 @@ const defaultProfile: FooterProfile = {
   province: 'Banten',
   phone: '0817-6614-723',
   whatsapp: '628176614723',
-  email: 'info@maraudlatulhidayah.sch.id',
+  email: 'info@masraudlatulhidayah.sch.id',
 };
 
 export function StitchFooter() {

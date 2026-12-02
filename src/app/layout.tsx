@@ -103,7 +103,7 @@ const schoolJsonLd = {
   logo: 'https://www.masraudlatulhidayah.sch.id/school-logo.png',
   image: 'https://www.masraudlatulhidayah.sch.id/halaman-sekolah.jpeg',
   telephone: '+628176614723',
-  email: 'info@maraudlatulhidayah.sch.id',
+  email: 'info@masraudlatulhidayah.sch.id',
   address: {
     '@type': 'PostalAddress',
     streetAddress: 'Jl. Raya Tanjung Kait No. 33, RT 02 / RW 01',

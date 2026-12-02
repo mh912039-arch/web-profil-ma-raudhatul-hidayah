@@ -288,7 +288,7 @@ export default function AdminDashboardPage() {
       postalCode: '15330',
       phone: '0817-6614-723',
       whatsapp: '628176614723',
-      email: 'info@maraudlatulhidayah.sch.id',
+      email: 'info@masraudlatulhidayah.sch.id',
       hoursWeekdays: '07.00 – 15.30 WIB',
       hoursSaturday: '07.00 – 12.30 WIB',
       hoursSunday: 'Tutup Layanan Fisik',

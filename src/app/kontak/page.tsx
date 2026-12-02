@@ -27,7 +27,7 @@ export default function KontakPage() {
     phone: '0817-6614-723',
     whatsapp: '0817-6614-723',
     whatsappRaw: '628176614723',
-    email: 'info@maraudhatulhidayah.sch.id',
+    email: 'info@masraudlatulhidayah.sch.id',
     hoursWeekdays: '07.00 – 16.00 WIB',
     hoursSaturday: '07.00 – 12.00 WIB',
     hoursSunday: 'Tutup Layanan Fisik',

@@ -22,7 +22,7 @@ const defaultProfile = {
     'Jl. Raya Tanjung Kait No. 33, RT 02 / RW 01, Mauk, Kabupaten Tangerang, Banten 15330',
   phone: '0817-6614-723',
   whatsapp: '628176614723',
-  email: 'info@maraudhatulhidayah.sch.id',
+  email: 'info@masraudlatulhidayah.sch.id',
   mapsEmbedUrl:
     'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3967.6256247920387!2d106.53266297592476!3d-6.022493393963283!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e6a077ff9292557%3A0xae9bc40d9fedd490!2sMA%20RAUDLATUL%20HIDAYAH!5e0!3m2!1sid!2sid!4v1728300000000!5m2!1sid!2sid',
   mapsDirectUrl: 'https://maps.app.goo.gl/4dKTkXuw5VBhmgACA',
