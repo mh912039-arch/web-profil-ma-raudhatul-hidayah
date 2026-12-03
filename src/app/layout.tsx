@@ -26,13 +26,12 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://www.masraudlatulhidayah.sch.id'),
-  title: 'Mas Raudlatul Hidayah | Website Resmi Satuan Pendidikan Wilayah Mauk',
+  title: 'MAS Raudlatul Hidayah | Portal Resmi',
   description: 'Portal Resmi MAS Raudlatul Hidayah (Madrasah Aliyah Swasta). NPSN: 69941777, Mauk Tangerang Banten. Berlandaskan adab, Kurikulum Merdeka, dan keunggulan akademik.',
-  keywords: 'MAS Raudlatul Hidayah, MAS Raudlatul Hidayah, Madrasah Aliyah Swasta Raudlatul Hidayah, Profil Madrasah Mauk, Tangerang Banten, Kurikulum Merdeka, NPSN 69941777',
+  keywords: 'MAS Raudlatul Hidayah, Madrasah Aliyah Swasta Raudlatul Hidayah, Profil Madrasah Mauk, Tangerang Banten, Kurikulum Merdeka, NPSN 69941777',
   openGraph: {
-    title: 'Mas Raudlatul Hidayah | Website Resmi Satuan Pendidikan Wilayah Mauk',
+    title: 'MAS Raudlatul Hidayah | Portal Resmi',
     description: 'Portal Resmi MAS Raudlatul Hidayah (Madrasah Aliyah Swasta). NPSN: 69941777, Mauk Tangerang Banten. Berlandaskan adab, Kurikulum Merdeka, dan keunggulan akademik.',
-    url: 'https://www.masraudlatulhidayah.sch.id',
     siteName: 'MAS Raudlatul Hidayah',
     locale: 'id_ID',
     type: 'website',
@@ -47,7 +46,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary',
-    title: 'Mas Raudlatul Hidayah | Website Resmi Satuan Pendidikan Wilayah Mauk',
+    title: 'MAS Raudlatul Hidayah | Portal Resmi',
     description: 'Portal Resmi MAS Raudlatul Hidayah (Madrasah Aliyah Swasta). NPSN: 69941777, Mauk Tangerang Banten.',
     images: ['/school-logo.png'],
   },

@@ -98,7 +98,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: '/prestasi', changeFrequency: 'weekly', priority: 0.8 },
     { path: '/warta', changeFrequency: 'daily', priority: 0.9 },
     { path: '/galeri', changeFrequency: 'weekly', priority: 0.7 },
-    { path: '/kontak', changeFrequency: 'monthly', priority: 0.8 },
   ];
 
   const staticEntries: MetadataRoute.Sitemap = staticPages.map((page) => ({

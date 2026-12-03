@@ -16,6 +16,11 @@ export async function generateMetadata(): Promise<Metadata> {
     alternates: {
       canonical: 'https://www.masraudlatulhidayah.sch.id',
     },
+    openGraph: {
+      url: 'https://www.masraudlatulhidayah.sch.id',
+      title: `Portal Resmi | ${name}`,
+      siteName: name,
+    },
   };
 }
 
