@@ -44,30 +44,40 @@ export interface TeacherEntry {
   instagram_url?: string;
 }
 
+function detectTeacherJenjang(classLevel: string = '', code: string = ''): 'sd' | 'smp' | 'sma' {
+  const cl = classLevel.toLowerCase();
+  const cd = code.toLowerCase();
+  if (cd.startsWith('sd') || cl.includes('sd') || /kelas (i|ii|iii|iv|v|vi|[1-6])\b/i.test(cl)) return 'sd';
+  if (cd.startsWith('smp') || cl.includes('smp') || cl.includes('vii') || cl.includes('viii') || cl.includes('ix') || /kelas [7-9]\b/.test(cl)) return 'smp';
+  return 'sma';
+}
+
 // Inisialisasi awal terisi otomatis dari teachersData.json
 const defaultScheduleEntries: TeacherEntry[] = Array.isArray(teachersJson) && teachersJson.length > 0
-  ? teachersJson.map((t: any, idx: number) => ({
-      no: Number(t.order_no) || idx + 1,
-      code: String(t.code || t.order_no || idx + 1),
-      name: t.name || '',
-      nip: t.nip || '-',
-      certification_year: t.certification_year || '0000',
-      status: t.status || 'Guru',
-      education: t.education || 'S1',
-      subject_name: t.subject_name || '',
-      class_level: t.class_level || 'Semua Kelas',
-      gender: t.gender || 'L',
-      religion: t.religion || 'Islam',
-      rank_group: t.rank_group || '-',
-      birth_date: t.birth_date || '0000-00-00',
-      position: t.position || t.role || 'Guru Mata Pelajaran',
-      jenjang: t.jenjang || 'sma',
-      category_label: t.category_label || 'Pendidikan Agama Islam',
-      image: t.image_url || '/halaman-sekolah.jpeg',
-      is_active: t.is_active !== undefined ? Boolean(t.is_active) : true,
-      facebook_url: t.facebook_url || '',
-      instagram_url: t.instagram_url || '',
-    }))
+  ? teachersJson
+      .filter((t: any) => t.is_active !== false)
+      .map((t: any, idx: number) => ({
+        no: idx + 1,
+        code: String(t.code || idx + 1),
+        name: t.name || '',
+        nip: t.nip || '-',
+        certification_year: t.certification_year || '0000',
+        status: t.status || 'Guru',
+        education: t.education || 'S1',
+        subject_name: t.subject_name || '',
+        class_level: t.class_level || 'Semua Kelas',
+        gender: t.gender || 'L',
+        religion: t.religion || 'Islam',
+        rank_group: t.rank_group || '-',
+        birth_date: t.birth_date || '0000-00-00',
+        position: t.position || t.role || 'Guru Mata Pelajaran',
+        jenjang: t.jenjang || detectTeacherJenjang(t.class_level, String(t.code || '')),
+        category_label: t.category_label || 'Pendidikan Agama Islam',
+        image: t.image_url || '/halaman-sekolah.jpeg',
+        is_active: true,
+        facebook_url: t.facebook_url || '',
+        instagram_url: t.instagram_url || '',
+      }))
   : [];
 
 function getInitials(name: string): string {
@@ -116,28 +126,30 @@ export default function GuruTendikPage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          const mapped: TeacherEntry[] = data.map((t: any, idx: number) => ({
-            no: Number(t.order_no) || idx + 1,
-            code: String(t.code || t.order_no || idx + 1),
-            name: t.name || '',
-            nip: t.nip || '-',
-            certification_year: t.certification_year || '0000',
-            status: t.status || 'Guru',
-            education: t.education || 'S1',
-            subject_name: t.subject_name || '',
-            class_level: t.class_level || 'Semua Kelas',
-            gender: t.gender || 'L',
-            religion: t.religion || 'Islam',
-            rank_group: t.rank_group || '-',
-            birth_date: t.birth_date || '0000-00-00',
-            position: t.position || t.role || 'Guru Mata Pelajaran',
-            jenjang: t.jenjang || 'sma',
-            category_label: t.category_label || 'Pendidikan Agama Islam',
-            image: t.image_url || '/halaman-sekolah.jpeg',
-            is_active: t.is_active !== undefined ? Boolean(t.is_active) : true,
-            facebook_url: t.facebook_url || '',
-            instagram_url: t.instagram_url || '',
-          }));
+          const mapped: TeacherEntry[] = data
+            .filter((t: any) => t.is_active !== false)
+            .map((t: any, idx: number) => ({
+              no: idx + 1,
+              code: String(t.code || idx + 1),
+              name: t.name || '',
+              nip: t.nip || '-',
+              certification_year: t.certification_year || '0000',
+              status: t.status || 'Guru',
+              education: t.education || 'S1',
+              subject_name: t.subject_name || '',
+              class_level: t.class_level || 'Semua Kelas',
+              gender: t.gender || 'L',
+              religion: t.religion || 'Islam',
+              rank_group: t.rank_group || '-',
+              birth_date: t.birth_date || '0000-00-00',
+              position: t.position || t.role || 'Guru Mata Pelajaran',
+              jenjang: t.jenjang || detectTeacherJenjang(t.class_level, String(t.code || '')),
+              category_label: t.category_label || 'Pendidikan Agama Islam',
+              image: t.image_url || '/halaman-sekolah.jpeg',
+              is_active: true,
+              facebook_url: t.facebook_url || '',
+              instagram_url: t.instagram_url || '',
+            }));
           setEntries(mapped);
         }
       })
@@ -334,12 +346,12 @@ export default function GuruTendikPage() {
             {viewMode === 'cards' && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 sm:gap-7">
-                  {filteredEntries.map((item) => {
+                  {filteredEntries.map((item, idx) => {
                     const hasCustomPhoto = !isGenericPlaceholder(item.image);
 
                     return (
                       <div
-                        key={item.no}
+                        key={`${item.code}-${item.name}-${idx}`}
                         onClick={() => setSelectedTeacher(item)}
                         className="group relative flex flex-col items-center bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs hover:shadow-md transition-all duration-200 cursor-pointer"
                       >
@@ -503,13 +515,13 @@ export default function GuruTendikPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-[13px] text-slate-700">
-                      {filteredEntries.map((item) => (
+                      {filteredEntries.map((item, idx) => (
                         <tr
-                          key={item.no}
+                          key={`${item.code}-${item.name}-${idx}`}
                           className="hover:bg-blue-50/40 transition-colors"
                         >
                           <td className="py-3.5 px-4 text-center font-mono text-slate-400 font-semibold">
-                            {item.no}
+                            {idx + 1}
                           </td>
                           <td className="py-3.5 px-4 font-bold text-slate-900">
                             <div className="flex items-center gap-2.5">

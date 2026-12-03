@@ -52,6 +52,23 @@ function detectJenjang(classLevel: string, code: string): 'sd' | 'smp' | 'sma' {
   return 'sma';
 }
 
+/** Sorts teachers by order_no and normalizes sequential 1..N numbering so counts always match row numbers. */
+function normalizeTeacherList(list: TeacherItem[]): TeacherItem[] {
+  return [...list]
+    .sort((a, b) => (Number(a.order_no) || 0) - (Number(b.order_no) || 0))
+    .map((t, idx) => {
+      const seq = idx + 1;
+      const rawCode = String(t.code || '').trim();
+      const normalizedCode = !rawCode || /^\d+$/.test(rawCode) ? String(seq) : rawCode;
+      return {
+        ...t,
+        order_no: seq,
+        code: normalizedCode,
+        jenjang: t.jenjang || detectJenjang(t.class_level, normalizedCode),
+      };
+    });
+}
+
 async function readTeachersUnified(): Promise<TeacherItem[]> {
   // 1. Cek penyimpanan persisten terpadu di Supabase (SYS_TCH)
   try {
@@ -64,8 +81,7 @@ async function readTeachersUnified(): Promise<TeacherItem[]> {
     if (sysTch?.education) {
       const parsed = JSON.parse(sysTch.education);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        parsed.sort((a, b) => (a.order_no || 0) - (b.order_no || 0));
-        return parsed;
+        return normalizeTeacherList(parsed);
       }
     }
   } catch (err) {
@@ -128,18 +144,13 @@ async function readTeachersUnified(): Promise<TeacherItem[]> {
         }
       });
 
-      merged.sort((a, b) => a.order_no - b.order_no);
-      return merged;
+      return normalizeTeacherList(merged);
     }
   } catch (err) {
     console.warn('Notice: Supabase teachers_staff fetch:', err);
   }
 
-  localTeachers.forEach((lt) => {
-    if (!lt.jenjang) lt.jenjang = detectJenjang(lt.class_level, lt.code);
-  });
-  localTeachers.sort((a, b) => a.order_no - b.order_no);
-  return localTeachers;
+  return normalizeTeacherList(localTeachers);
 }
 
 async function writeTeachersUnified(list: TeacherItem[]): Promise<void> {
@@ -197,13 +208,15 @@ export async function POST(request: Request) {
     }
 
     const currentList = await readTeachersUnified();
+    const isEditMode = Boolean(body.id) && currentList.some((t) => t.id && String(t.id) === String(body.id));
+    const nextSeqOrder = currentList.length + 1;
     const id = body.id || `teacher-${Date.now()}`;
     const targetJenjang = body.jenjang || detectJenjang(body.class_level, body.code);
 
     const newOrUpdated: TeacherItem = {
       id,
-      order_no: Number(body.order_no) || (currentList.length + 1),
-      code: String(body.code || (currentList.length + 1)).trim(),
+      order_no: isEditMode ? Number(body.order_no) || nextSeqOrder : nextSeqOrder,
+      code: isEditMode ? String(body.code || body.order_no || nextSeqOrder).trim() : String(nextSeqOrder),
       name: body.name.trim(),
       nip: (body.nip || '').trim() || '-',
       role: (body.role || body.position || 'Dewan Guru').trim(),
@@ -229,7 +242,7 @@ export async function POST(request: Request) {
     // 1. Update/Insert in Supabase individual rows
     try {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(body.id));
-      if (isUuid) {
+      if (isUuid && isEditMode) {
         const { data: updatedData } = await supabaseAdmin
           .from('teachers_staff')
           .update({
@@ -252,64 +265,34 @@ export async function POST(request: Request) {
           newOrUpdated.id = updatedData.id;
         }
       } else {
-        const { data: existing } = await supabaseAdmin
+        const { data: inserted } = await supabaseAdmin
           .from('teachers_staff')
-          .select('id')
-          .or(`code.eq.${newOrUpdated.code.slice(0, 10)},order_no.eq.${newOrUpdated.order_no}`)
-          .limit(1);
-
-        if (existing && existing.length > 0) {
-          const matchedId = existing[0].id;
-          newOrUpdated.id = matchedId;
-          await supabaseAdmin
-            .from('teachers_staff')
-            .update({
-              order_no: newOrUpdated.order_no,
-              code: newOrUpdated.code.slice(0, 10),
-              name: newOrUpdated.name,
-              nip: newOrUpdated.nip,
-              role: newOrUpdated.role || 'Dewan Guru',
-              subject_name: newOrUpdated.subject_name,
-              class_level: newOrUpdated.class_level,
-              category_label: newOrUpdated.category_label,
-              image_url: newOrUpdated.image_url,
-              is_active: newOrUpdated.is_active,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', matchedId);
-        } else {
-          const { data: inserted } = await supabaseAdmin
-            .from('teachers_staff')
-            .insert({
-              order_no: newOrUpdated.order_no,
-              code: newOrUpdated.code.slice(0, 10),
-              name: newOrUpdated.name,
-              nip: newOrUpdated.nip,
-              role: newOrUpdated.role || 'Dewan Guru',
-              subject_name: newOrUpdated.subject_name,
-              class_level: newOrUpdated.class_level,
-              category_label: newOrUpdated.category_label,
-              image_url: newOrUpdated.image_url,
-              is_active: newOrUpdated.is_active,
-            })
-            .select()
-            .single();
-          if (inserted?.id) {
-            newOrUpdated.id = inserted.id;
-          }
+          .insert({
+            order_no: newOrUpdated.order_no,
+            code: newOrUpdated.code.slice(0, 10),
+            name: newOrUpdated.name,
+            nip: newOrUpdated.nip,
+            role: newOrUpdated.role || 'Dewan Guru',
+            subject_name: newOrUpdated.subject_name,
+            class_level: newOrUpdated.class_level,
+            category_label: newOrUpdated.category_label,
+            image_url: newOrUpdated.image_url,
+            is_active: newOrUpdated.is_active,
+          })
+          .select()
+          .single();
+        if (inserted?.id) {
+          newOrUpdated.id = inserted.id;
         }
       }
     } catch (supaErr) {
       console.warn('Notice: Supabase teachers_staff row sync:', supaErr);
     }
 
-    // 2. Update unified persistent list
-    const existingIdx = currentList.findIndex(
-      (t) =>
-        (t.id && String(t.id) === String(newOrUpdated.id)) ||
-        (t.id && String(t.id) === String(body.id)) ||
-        (String(t.code) === String(newOrUpdated.code) && (t.jenjang === newOrUpdated.jenjang || !t.jenjang))
-    );
+    // 2. Update unified persistent list strictly by ID for edits, or append for new additions
+    const existingIdx = isEditMode
+      ? currentList.findIndex((t) => t.id && String(t.id) === String(body.id))
+      : -1;
 
     if (existingIdx >= 0) {
       currentList[existingIdx] = { ...currentList[existingIdx], ...newOrUpdated };
@@ -317,8 +300,10 @@ export async function POST(request: Request) {
       currentList.push(newOrUpdated);
     }
 
-    currentList.sort((a, b) => a.order_no - b.order_no);
-    await writeTeachersUnified(currentList);
+    const normalizedList = normalizeTeacherList(currentList);
+    await writeTeachersUnified(normalizedList);
+    const savedTeacher =
+      normalizedList.find((t) => String(t.id) === String(newOrUpdated.id)) || newOrUpdated;
 
     try {
       revalidatePath('/profil/guru-tendik');
@@ -329,8 +314,8 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: true,
-        message: `Data guru "${newOrUpdated.name}" (${newOrUpdated.subject_name}) berhasil disimpan dan langsung aktif di web profil.`,
-        data: newOrUpdated,
+        message: `Data guru "${savedTeacher.name}" (${savedTeacher.subject_name}) berhasil disimpan dan langsung aktif di web profil.`,
+        data: savedTeacher,
       },
       { headers: noCacheHeaders }
     );
@@ -379,7 +364,17 @@ export async function DELETE(request: Request) {
     const filtered = currentList.filter(
       (t) => String(t.id) !== String(id) && String(t.order_no) !== String(id)
     );
-    await writeTeachersUnified(filtered);
+    const renumbered = normalizeTeacherList(filtered);
+    await writeTeachersUnified(renumbered);
+    // Keep individual Supabase rows' order_no/code synchronized after renumbering
+    for (const item of renumbered) {
+      if (item.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(item.id))) {
+        await supabaseAdmin
+          .from('teachers_staff')
+          .update({ order_no: item.order_no, code: String(item.code).slice(0, 10) })
+          .eq('id', item.id);
+      }
+    }
 
     try {
       revalidatePath('/profil/guru-tendik');

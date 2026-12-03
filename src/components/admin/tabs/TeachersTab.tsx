@@ -130,7 +130,8 @@ export const TeachersTab: React.FC<TeachersTabProps> = ({
     setEditingTeacher(null);
     setUploadMessage(null);
     const targetJenjang = selectedJenjang !== 'all' ? selectedJenjang : 'sma';
-    const nextOrder = teachers.length + 1;
+    const maxOrder = teachers.reduce((max, t) => Math.max(max, Number(t.order_no) || 0), 0);
+    const nextOrder = Math.max(teachers.length, maxOrder) + 1;
     const defaultClass = targetJenjang === 'sd'
       ? 'Kelas I'
       : targetJenjang === 'smp'
@@ -403,7 +404,7 @@ export const TeachersTab: React.FC<TeachersTabProps> = ({
                 return (
                   <tr key={t.id || idx} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 text-center font-mono font-bold text-slate-400">
-                      {t.order_no || idx + 1}
+                      {idx + 1}
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
@@ -505,7 +506,7 @@ export const TeachersTab: React.FC<TeachersTabProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-xs font-bold text-slate-400">
-                        #{t.order_no || idx + 1}
+                        #{idx + 1}
                       </span>
                       <h4 className="font-bold text-slate-900 text-sm truncate">{t.name}</h4>
                     </div>
