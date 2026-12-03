@@ -241,7 +241,7 @@ export default function AdminDashboardPage() {
     ctaLink: '/profil/sejarah',
     stat1Value: '152',
     stat1Label: 'Siswa dan Siswi Aktif MA',
-    stat2Value: '12',
+    stat2Value: '14',
     stat2Label: 'Guru & Staf',
     stat3Value: '35+',
     stat3Label: 'Prestasi',
@@ -542,45 +542,42 @@ export default function AdminDashboardPage() {
       });
       const resJson = await res.json();
       if (res.ok && resJson.success) {
-        const saved = resJson.data || teacher;
-        let finalCount = teachers.length;
-        setTeachers((prev) => {
-          const index = prev.findIndex((t) => (t.id && t.id === saved.id) || t.order_no === saved.order_no);
-          if (index >= 0) {
-            const updated = [...prev];
-            updated[index] = saved;
-            finalCount = updated.length;
-            return updated;
-          }
-          const updated = [...prev, saved];
-          finalCount = updated.length;
-          return updated;
-        });
-
-        // Automatically update homepage stat2Value (Guru & Staf count) to match new total
-        const newTeacherCountStr = String(finalCount);
-        setHomepageData((prev) => ({
-          ...prev,
-          stat2Value: newTeacherCountStr,
-        }));
-
-        // Persist updated teacher count to homepage configuration
-        fetch('/api/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ homepage: { stat2Value: newTeacherCountStr } }),
-        }).catch(() => {});
-
-        showToast('success', `Data pendidik "${teacher.name}" berhasil disimpan & langsung aktif di web! Total: ${finalCount} guru.`);
-
-        // Sinkronisasi ulang data terbaru dari server
+        let freshList: TeacherRecord[] | null = null;
         try {
-          const freshRes = await fetch('/api/teachers', { cache: 'no-store' });
+          const freshRes = await fetch(`/api/teachers?_t=${Date.now()}`, { cache: 'no-store' });
           if (freshRes.ok) {
-            const freshList = await freshRes.json();
-            if (Array.isArray(freshList)) setTeachers(freshList);
+            const parsed = await freshRes.json();
+            if (Array.isArray(parsed)) freshList = parsed;
           }
         } catch {}
+
+        const saved = resJson.data || teacher;
+        const nextList =
+          freshList ||
+          (() => {
+            const index = teachers.findIndex((t) => (t.id && t.id === saved.id) || t.order_no === saved.order_no);
+            if (index >= 0) {
+              const updated = [...teachers];
+              updated[index] = saved;
+              return updated;
+            }
+            return [...teachers, saved];
+          })();
+
+        setTeachers(nextList);
+
+        const activeCount =
+          typeof resJson.totalActiveCount === 'number'
+            ? resJson.totalActiveCount
+            : nextList.filter((t) => t.is_active !== false).length;
+
+        setHomepageData((prev) => ({
+          ...prev,
+          stat2Value: String(activeCount),
+        }));
+        clearProfileCache();
+
+        showToast('success', `Data pendidik "${teacher.name}" berhasil disimpan & langsung aktif di web! Total aktif: ${activeCount} guru.`);
       } else {
         showToast('error', resJson.message || 'Gagal menyimpan data guru.');
       }
@@ -595,37 +592,32 @@ export default function AdminDashboardPage() {
   const handleDeleteTeacher = async (id: string | number) => {
     try {
       const res = await fetch(`/api/teachers?id=${id}`, { method: 'DELETE' });
+      const resJson = await res.json().catch(() => ({}));
       if (res.ok) {
-        let finalCount = teachers.length - 1;
-        setTeachers((prev) => {
-          const filtered = prev.filter((t) => t.id !== id && t.order_no !== id);
-          finalCount = filtered.length;
-          return filtered;
-        });
-
-        // Automatically update homepage stat2Value on delete
-        const newTeacherCountStr = String(Math.max(0, finalCount));
-        setHomepageData((prev) => ({
-          ...prev,
-          stat2Value: newTeacherCountStr,
-        }));
-
-        fetch('/api/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ homepage: { stat2Value: newTeacherCountStr } }),
-        }).catch(() => {});
-
-        showToast('success', `Data guru berhasil dihapus. Total sekarang: ${finalCount} guru.`);
-
-        // Sinkronisasi ulang data terbaru dari server
+        let freshList: TeacherRecord[] | null = null;
         try {
-          const freshRes = await fetch('/api/teachers', { cache: 'no-store' });
+          const freshRes = await fetch(`/api/teachers?_t=${Date.now()}`, { cache: 'no-store' });
           if (freshRes.ok) {
-            const freshList = await freshRes.json();
-            if (Array.isArray(freshList)) setTeachers(freshList);
+            const parsed = await freshRes.json();
+            if (Array.isArray(parsed)) freshList = parsed;
           }
         } catch {}
+
+        const nextList = freshList || teachers.filter((t) => t.id !== id && t.order_no !== id);
+        setTeachers(nextList);
+
+        const activeCount =
+          typeof resJson.totalActiveCount === 'number'
+            ? resJson.totalActiveCount
+            : nextList.filter((t) => t.is_active !== false).length;
+
+        setHomepageData((prev) => ({
+          ...prev,
+          stat2Value: String(activeCount),
+        }));
+        clearProfileCache();
+
+        showToast('success', `Data guru berhasil dihapus & disinkronkan! Total aktif sekarang: ${activeCount} guru.`);
       }
     } catch (err) {
       showToast('error', 'Gagal menghapus data guru.');

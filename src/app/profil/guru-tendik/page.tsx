@@ -120,9 +120,9 @@ export default function GuruTendikPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Fetch dynamic teachers from unified API
+  // Fetch dynamic teachers from unified API with cache-busting timestamp
   useEffect(() => {
-    fetch('/api/teachers', { cache: 'no-store' })
+    fetch(`/api/teachers?_t=${Date.now()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {

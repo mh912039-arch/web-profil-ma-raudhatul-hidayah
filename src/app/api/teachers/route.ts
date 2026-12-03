@@ -153,12 +153,49 @@ async function readTeachersUnified(): Promise<TeacherItem[]> {
   return normalizeTeacherList(localTeachers);
 }
 
-async function writeTeachersUnified(list: TeacherItem[]): Promise<void> {
+async function syncTeacherCountToProfile(list: TeacherItem[]): Promise<number> {
+  const activeCount = list.filter((t) => t.is_active !== false).length;
+  const activeCountStr = String(activeCount);
+
+  try {
+    const { data: homeRow } = await supabaseAdmin
+      .from('teachers_staff')
+      .select('id, education')
+      .eq('code', 'SYS_HOME')
+      .maybeSingle();
+
+    if (homeRow?.id) {
+      const currentHome = homeRow.education ? JSON.parse(homeRow.education) : {};
+      currentHome.stat2Value = activeCountStr;
+      await supabaseAdmin
+        .from('teachers_staff')
+        .update({
+          education: JSON.stringify(currentHome),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', homeRow.id);
+    }
+
+    await supabaseAdmin
+      .from('school_profile')
+      .update({
+        stats_certified_teachers: activeCount,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 1);
+  } catch (err) {
+    console.warn('Notice: failed to sync teacher count to profile:', err);
+  }
+
+  return activeCount;
+}
+
+async function writeTeachersUnified(list: TeacherItem[]): Promise<number> {
   // 1. Simpan ke Supabase SYS_TCH agar persisten 100% di Vercel
   try {
     const { data: updated, error } = await supabaseAdmin
       .from('teachers_staff')
-      .update({ education: JSON.stringify(list) })
+      .update({ education: JSON.stringify(list), updated_at: new Date().toISOString() })
       .eq('code', 'SYS_TCH')
       .select('id');
 
@@ -177,12 +214,17 @@ async function writeTeachersUnified(list: TeacherItem[]): Promise<void> {
     console.warn('Failed to sync SYS_TCH to Supabase:', err);
   }
 
-  // 2. Best-effort write ke file lokal
+  // 2. Sinkronkan jumlah guru aktif secara atomik ke profil beranda & database sekolah
+  const activeCount = await syncTeacherCountToProfile(list);
+
+  // 3. Best-effort write ke file lokal
   try {
     await fs.writeFile(dataFilePath, JSON.stringify(list, null, 2), 'utf-8');
   } catch (err) {
     // EROFS safe on Vercel
   }
+
+  return activeCount;
 }
 
 export async function GET() {
@@ -301,7 +343,7 @@ export async function POST(request: Request) {
     }
 
     const normalizedList = normalizeTeacherList(currentList);
-    await writeTeachersUnified(normalizedList);
+    const totalActiveCount = await writeTeachersUnified(normalizedList);
     const savedTeacher =
       normalizedList.find((t) => String(t.id) === String(newOrUpdated.id)) || newOrUpdated;
 
@@ -309,6 +351,8 @@ export async function POST(request: Request) {
       revalidatePath('/profil/guru-tendik');
       revalidatePath('/');
       revalidatePath('/admin');
+      revalidatePath('/api/profile');
+      revalidatePath('/api/teachers');
     } catch {}
 
     return NextResponse.json(
@@ -316,6 +360,8 @@ export async function POST(request: Request) {
         success: true,
         message: `Data guru "${savedTeacher.name}" (${savedTeacher.subject_name}) berhasil disimpan dan langsung aktif di web profil.`,
         data: savedTeacher,
+        totalCount: normalizedList.length,
+        totalActiveCount,
       },
       { headers: noCacheHeaders }
     );
@@ -365,7 +411,7 @@ export async function DELETE(request: Request) {
       (t) => String(t.id) !== String(id) && String(t.order_no) !== String(id)
     );
     const renumbered = normalizeTeacherList(filtered);
-    await writeTeachersUnified(renumbered);
+    const totalActiveCount = await writeTeachersUnified(renumbered);
     // Keep individual Supabase rows' order_no/code synchronized after renumbering
     for (const item of renumbered) {
       if (item.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(item.id))) {
@@ -380,11 +426,15 @@ export async function DELETE(request: Request) {
       revalidatePath('/profil/guru-tendik');
       revalidatePath('/');
       revalidatePath('/admin');
+      revalidatePath('/api/profile');
+      revalidatePath('/api/teachers');
     } catch {}
 
     return NextResponse.json({
       success: true,
       message: 'Data guru berhasil dihapus.',
+      totalCount: renumbered.length,
+      totalActiveCount,
     }, { headers: noCacheHeaders });
   } catch (error: any) {
     return NextResponse.json(

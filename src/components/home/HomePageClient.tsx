@@ -77,7 +77,7 @@ const defaultHomeConfig = {
   ctaLink: '/profil/sejarah',
   stat1Value: '152',
   stat1Label: 'Siswa dan Siswi Aktif MA',
-  stat2Value: '12',
+  stat2Value: '14',
   stat2Label: 'Guru & Staf',
   stat3Value: '10',
   stat3Label: 'Prestasi',
