@@ -72,7 +72,7 @@ export function VisitorMetricsSection() {
           {/* =========================================================
               Left Card: Grafik Distribusi Kunjungan (7 Cols)
           ========================================================= */}
-          <div className="lg:col-span-7 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 p-6 sm:p-7 flex flex-col justify-between shadow-lg">
+          <div className="lg:col-span-7 bg-white/10 rounded-2xl border border-white/15 p-6 sm:p-7 flex flex-col justify-between shadow-lg">
             <div>
               {/* Card Header */}
               <div className="flex items-center justify-between gap-4 mb-6">
@@ -130,7 +130,7 @@ export function VisitorMetricsSection() {
           {/* =========================================================
               Right Card: Metrik Kunjungan (5 Cols)
           ========================================================= */}
-          <div className="lg:col-span-5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 p-6 sm:p-7 flex flex-col justify-between shadow-lg">
+          <div className="lg:col-span-5 bg-white/10 rounded-2xl border border-white/15 p-6 sm:p-7 flex flex-col justify-between shadow-lg">
             <div>
               {/* Header */}
               <div className="flex items-center gap-2.5 pb-4 border-b border-white/15 mb-5">

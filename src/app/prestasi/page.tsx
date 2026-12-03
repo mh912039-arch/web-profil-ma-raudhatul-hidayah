@@ -87,8 +87,8 @@ export default function PrestasiPage() {
       <main className="w-full pt-20 bg-background flex-grow">
         {/* 1. Top Hero & Headline Section */}
         <section className="relative overflow-hidden bg-primary text-on-primary py-12 sm:py-16">
-          <div className="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-secondary/20 blur-3xl pointer-events-none" />
-          <div className="absolute left-1/3 bottom-0 w-64 h-64 rounded-full bg-secondary-container/10 blur-2xl pointer-events-none" />
+          <div className="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-[radial-gradient(circle,rgba(250,204,21,0.18)_0%,transparent_70%)] pointer-events-none" />
+          <div className="absolute left-1/3 bottom-0 w-64 h-64 rounded-full bg-[radial-gradient(circle,rgba(250,204,21,0.12)_0%,transparent_70%)] pointer-events-none" />
 
           <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-8 relative z-10">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -107,7 +107,7 @@ export default function PrestasiPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-4 bg-primary-container/70 backdrop-blur-md p-4 rounded-xl shadow-md border border-white/5 shrink-0">
+              <div className="flex items-center gap-4 bg-primary-container/80 p-4 rounded-xl shadow-md border border-white/5 shrink-0">
                 <div className="w-14 h-14 rounded-lg bg-secondary flex items-center justify-center text-on-secondary shadow-sm shrink-0">
                   <Trophy className="w-8 h-8 text-on-secondary" />
                 </div>
@@ -127,19 +127,19 @@ export default function PrestasiPage() {
 
             {/* Quick Metrics Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-              <div className="bg-surface-container-lowest/10 backdrop-blur-sm p-3.5 rounded-lg flex flex-col border border-white/5">
+              <div className="bg-surface-container-lowest/10 p-3.5 rounded-lg flex flex-col border border-white/5">
                 <span className="font-display text-[22px] font-bold text-on-primary">18</span>
                 <span className="font-sans text-[12px] text-on-primary-container">Emas &amp; Juara 1</span>
               </div>
-              <div className="bg-surface-container-lowest/10 backdrop-blur-sm p-3.5 rounded-lg flex flex-col border border-white/5">
+              <div className="bg-surface-container-lowest/10 p-3.5 rounded-lg flex flex-col border border-white/5">
                 <span className="font-display text-[22px] font-bold text-on-primary">15</span>
                 <span className="font-sans text-[12px] text-on-primary-container">Perak &amp; Juara 2</span>
               </div>
-              <div className="bg-surface-container-lowest/10 backdrop-blur-sm p-3.5 rounded-lg flex flex-col border border-white/5">
+              <div className="bg-surface-container-lowest/10 p-3.5 rounded-lg flex flex-col border border-white/5">
                 <span className="font-display text-[22px] font-bold text-on-primary">12</span>
                 <span className="font-sans text-[12px] text-on-primary-container">Perunggu &amp; Harapan</span>
               </div>
-              <div className="bg-surface-container-lowest/10 backdrop-blur-sm p-3.5 rounded-lg flex flex-col border border-white/5">
+              <div className="bg-surface-container-lowest/10 p-3.5 rounded-lg flex flex-col border border-white/5">
                 <span className="font-display text-[22px] font-bold text-secondary-fixed">100%</span>
                 <span className="font-sans text-[12px] text-on-primary-container">Bimbingan Terpadu</span>
               </div>

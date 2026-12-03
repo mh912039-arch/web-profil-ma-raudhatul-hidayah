@@ -20,6 +20,7 @@ import { StitchNavbar } from '@/components/layout/StitchNavbar';
 import { StitchFooter } from '@/components/layout/StitchFooter';
 import { PpdbSection } from '@/components/sections/PpdbSection';
 import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
+import { fetchPublicProfile } from '@/lib/publicProfileClient';
 
 // Dynamic code-splitting to minimize critical-path JS bundle & TBT on initial page load
 const PpdbRegistrationModal = dynamic(
@@ -94,18 +95,19 @@ export function HomePageClient({ initialHome }: { initialHome?: any }) {
   const [slidesReady, setSlidesReady] = useState(false);
 
   useEffect(() => {
-    // Fetch fresh dynamic homepage data
-    fetch('/api/profile?_t=' + Date.now(), { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.homepage && typeof data.homepage === 'object') {
-          setHome((prev: any) => ({
-            ...prev,
-            ...data.homepage,
-          }));
-        }
-      })
-      .catch((err) => console.warn('Could not fetch dynamic homepage config:', err));
+    let isMounted = true;
+    // Share single deduplicated /api/profile request across navbar, footer, and homepage
+    fetchPublicProfile().then((data) => {
+      if (isMounted && data?.homepage && typeof data.homepage === 'object') {
+        setHome((prev: any) => ({
+          ...prev,
+          ...data.homepage,
+        }));
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -255,7 +257,7 @@ export function HomePageClient({ initialHome }: { initialHome?: any }) {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
               <div className="lg:col-span-5 flex flex-col items-center">
-                <div className="w-full max-w-md bg-white rounded-3xl p-3 sm:p-4 shadow-xl border border-slate-200/90 transition-all duration-300 hover:shadow-2xl">
+                <div className="w-full max-w-md bg-white rounded-3xl p-3 sm:p-4 shadow-xl border border-slate-200/90 transition-shadow duration-200 hover:shadow-2xl">
                   <div className="relative rounded-2xl overflow-hidden aspect-[3/4] bg-slate-100 group">
                     <Image
                       src={home.headmasterPhoto || '/kepala-madrasah.jpg'}

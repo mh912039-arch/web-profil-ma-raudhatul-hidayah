@@ -60,11 +60,21 @@ export function StitchNavbar() {
   }, []);
 
   useEffect(() => {
+    let rafId = 0;
     const handleScroll = () => {
-      setScrolled(window.scrollY > 20);
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const next = window.scrollY > 20;
+        setScrolled((prev) => (prev === next ? prev : next));
+      });
     };
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   // Lock body scroll when mobile menu is open
@@ -479,14 +489,14 @@ export function StitchNavbar() {
 
         {/* Navbar Utama Desktop: Dynamic Adaptive Pill (Penuh di atas, Kapsul saat scroll) */}
         <div
-          className={`pointer-events-auto transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`pointer-events-auto transition-[background-color,box-shadow,border-color,border-radius,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             scrolled
-              ? 'max-w-6xl w-[calc(100%-4rem)] mx-auto mt-2.5 px-5 py-2.5 rounded-full bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-[0_16px_40px_rgba(15,23,42,0.12)] ring-1 ring-slate-900/5'
+              ? 'max-w-6xl w-[calc(100%-4rem)] mx-auto mt-2.5 px-5 py-2.5 rounded-full bg-white/[0.97] border border-slate-200/90 shadow-[0_16px_40px_rgba(15,23,42,0.12)] ring-1 ring-slate-900/5'
               : 'w-full bg-[#1e3a8a] border-b-[3px] border-[#facc15] py-3.5 shadow-[0_4px_20px_rgba(15,23,42,0.25)]'
           }`}
         >
           <div
-            className={`flex items-center justify-between gap-4 transition-all duration-300 ${
+            className={`flex items-center justify-between gap-4 ${
               scrolled ? 'w-full' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'
             }`}
           >
@@ -496,23 +506,25 @@ export function StitchNavbar() {
               className="flex items-center gap-3 group shrink-0 transition-transform duration-200 active:scale-[0.98]"
             >
               <div
-                className={`relative shrink-0 rounded-xl p-1 flex items-center justify-center transition-all duration-300 group-hover:scale-105 shadow-sm ${
+                className={`relative shrink-0 rounded-xl p-1 flex items-center justify-center transition-transform duration-200 group-hover:scale-105 shadow-sm ${
                   scrolled
                     ? 'w-9 h-9 bg-slate-50 border border-slate-200/80'
-                    : 'w-10 h-10 bg-white/10 backdrop-blur-md border border-white/20'
+                    : 'w-10 h-10 bg-white/15 border border-white/20'
                 }`}
               >
                 <Image
                   src="/school-logo.png"
                   alt="Emblem MAS Raudlatul Hidayah"
-                  width={scrolled ? 28 : 36}
-                  height={scrolled ? 28 : 36}
-                  className="object-contain drop-shadow-sm transition-all duration-300"
+                  width={34}
+                  height={34}
+                  className={`object-contain drop-shadow-sm transition-transform duration-200 ${
+                    scrolled ? 'scale-90' : 'scale-100'
+                  }`}
                 />
               </div>
               <div className="flex flex-col">
                 <span
-                  className={`font-serif font-bold tracking-wide leading-tight transition-all duration-300 ${
+                  className={`font-serif font-bold tracking-wide leading-tight transition-colors duration-200 ${
                     scrolled
                       ? 'text-[17px] text-slate-900 group-hover:text-[#1e3a8a]'
                       : 'text-[19px] text-white group-hover:text-[#facc15]'
@@ -530,10 +542,10 @@ export function StitchNavbar() {
 
             {/* Desktop Nav Links */}
             <nav
-              className={`flex items-center gap-1 transition-all duration-300 ${
+              className={`flex items-center gap-1 transition-colors duration-200 ${
                 scrolled
                   ? 'px-1.5 py-1 rounded-full bg-slate-100/90 border border-slate-200/70 shadow-2xs'
-                  : 'px-3 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 shadow-md'
+                  : 'px-3 py-1.5 rounded-full bg-white/10 border border-white/20 shadow-md'
               }`}
             >
               {navLinks.map((link) => {

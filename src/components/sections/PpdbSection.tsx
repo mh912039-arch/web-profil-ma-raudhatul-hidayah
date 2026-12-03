@@ -102,9 +102,9 @@ export function PpdbSection({ onOpenRegister }: PpdbSectionProps) {
 
   return (
     <section className="py-12 sm:py-16 lg:py-20 bg-white relative overflow-hidden" id="ppdb">
-      {/* Decorative Warm Backlights */}
-      <div className="absolute -left-32 top-1/4 w-96 h-96 rounded-full bg-amber-400/10 blur-3xl pointer-events-none" />
-      <div className="absolute -right-32 bottom-1/4 w-96 h-96 rounded-full bg-[#1e3a8a]/10 blur-3xl pointer-events-none" />
+      {/* Decorative Warm Backlights (gradient without expensive GPU blur filters) */}
+      <div className="absolute -left-32 top-1/4 w-96 h-96 rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.14)_0%,transparent_70%)] pointer-events-none" />
+      <div className="absolute -right-32 bottom-1/4 w-96 h-96 rounded-full bg-[radial-gradient(circle,rgba(30,58,138,0.12)_0%,transparent_70%)] pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">

@@ -387,7 +387,7 @@ export function HomeContactMapSection() {
                     />
 
                     {/* Central Location Card */}
-                    <div className="relative z-10 max-w-sm bg-white/95 backdrop-blur-md rounded-2xl p-6 border border-white/20 shadow-xl flex flex-col items-center gap-3 group-hover:scale-[1.02] transition-transform duration-300">
+                    <div className="relative z-10 max-w-sm bg-white/[0.97] rounded-2xl p-6 border border-white/20 shadow-xl flex flex-col items-center gap-3 group-hover:scale-[1.02] transition-transform duration-300">
                       <div className="w-12 h-12 rounded-full bg-amber-500/15 text-amber-600 flex items-center justify-center border border-amber-500/30 shadow-xs">
                         <MapPin className="w-6 h-6 stroke-[2.2]" />
                       </div>

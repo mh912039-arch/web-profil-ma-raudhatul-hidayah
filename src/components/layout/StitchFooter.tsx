@@ -90,16 +90,16 @@ export function StitchFooter() {
         aria-hidden="true"
       />
 
-      {/* Decorative ambient glow for spatial depth */}
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-amber-400/5 rounded-full blur-3xl pointer-events-none" />
+      {/* Decorative ambient glow (pure gradient, zero blur pass) */}
+      <div className="absolute top-0 left-1/4 w-96 h-96 bg-[radial-gradient(circle,rgba(255,255,255,0.08)_0%,transparent_70%)] rounded-full pointer-events-none" />
+      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-[radial-gradient(circle,rgba(251,191,36,0.08)_0%,transparent_70%)] rounded-full pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-24 lg:pb-12 relative z-10">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-12 pb-14 border-b border-white/15">
           {/* Kolom 1: Profil Lembaga (4 Cols) */}
           <div className="lg:col-span-4 flex flex-col gap-5">
             <div className="flex items-center gap-3.5">
-              <div className="relative w-12 h-12 shrink-0 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 p-1.5 flex items-center justify-center transition-transform duration-200 hover:scale-105 shadow-sm">
+              <div className="relative w-12 h-12 shrink-0 rounded-2xl bg-white/15 border border-white/20 p-1.5 flex items-center justify-center transition-transform duration-200 hover:scale-105 shadow-sm">
                 <Image
                   src="/school-logo.png"
                   alt="Logo MAS Raudlatul Hidayah"
@@ -123,15 +123,15 @@ export function StitchFooter() {
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#eab308]/20 text-[#facc15] border border-[#facc15]/40 rounded-full text-[11.5px] font-bold backdrop-blur-sm shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#eab308]/20 text-[#facc15] border border-[#facc15]/40 rounded-full text-[11.5px] font-bold shadow-2xs">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#facc15]" />
                 <span>{profile.accreditation.startsWith('Akreditasi') ? profile.accreditation : `Akreditasi ${profile.accreditation}`}</span>
               </span>
-              <span className="inline-flex items-center px-3 py-1 bg-white/10 text-white border border-white/20 rounded-full text-[11.5px] font-semibold font-mono backdrop-blur-sm shadow-2xs">
+              <span className="inline-flex items-center px-3 py-1 bg-white/10 text-white border border-white/20 rounded-full text-[11.5px] font-semibold font-mono shadow-2xs">
                 NPSN: {profile.npsn}
               </span>
               {profile.nsm && (
-                <span className="inline-flex items-center px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 rounded-full text-[11.5px] font-semibold font-mono backdrop-blur-sm shadow-2xs">
+                <span className="inline-flex items-center px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 rounded-full text-[11.5px] font-semibold font-mono shadow-2xs">
                   NSM: {profile.nsm}
                 </span>
               )}
