@@ -48,5 +48,4 @@ PRD_*.md
 figma_embed.html
 screenshots_pdf/
 *.pdf
-!public/dokumen-publikasi-mas-rh.pdf
 *.traineddata
