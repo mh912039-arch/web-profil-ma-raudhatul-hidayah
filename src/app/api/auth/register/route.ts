@@ -165,9 +165,25 @@ async function logSecurityAuditSession(params: {
 
 export async function POST(request: Request) {
   try {
+    const clientIp = extractClientIp(request);
+    const userAgentStr = request.headers.get('user-agent') || '';
+    const deviceInfo = parseUserAgent(userAgentStr);
+
     // 0. Validasi Origin & Cross-Site Protection
     const secFetchSite = request.headers.get('sec-fetch-site');
     if (secFetchSite === 'cross-site') {
+      sendSecurityAlertEmail({
+        incidentType: 'csrf_origin_blocked',
+        severity: 'high',
+        endpoint: '/api/auth/register',
+        method: 'POST',
+        targetAccount: 'Cross-Site Registration Probe',
+        ipAddress: clientIp,
+        userAgent: userAgentStr,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '403 Cross-Site Blocked',
+      }).catch(() => {});
+
       return NextResponse.json(
         { success: false, message: 'Akses ditolak oleh kebijakan keamanan asal permintaan.' },
         { status: 403 }
@@ -179,16 +195,24 @@ export async function POST(request: Request) {
     if (origin && host) {
       const cleanOrigin = origin.replace(/^https?:\/\//, '');
       if (cleanOrigin !== host && !cleanOrigin.endsWith('.vercel.app')) {
+        sendSecurityAlertEmail({
+          incidentType: 'csrf_origin_blocked',
+          severity: 'high',
+          endpoint: '/api/auth/register',
+          method: 'POST',
+          targetAccount: `Origin Asing: ${origin}`,
+          ipAddress: clientIp,
+          userAgent: userAgentStr,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Invalid Origin Blocked',
+        }).catch(() => {});
+
         return NextResponse.json(
           { success: false, message: 'Origin permintaan tidak diizinkan.' },
           { status: 403 }
         );
       }
     }
-
-    const clientIp = extractClientIp(request);
-    const userAgentStr = request.headers.get('user-agent') || '';
-    const deviceInfo = parseUserAgent(userAgentStr);
 
     // 1. Cek Status Keamanan Persisten di Supabase (Auto-Ban IP, Limit 1 Jam, & Global Surge Lock)
     const preCheck = await checkRegisterSecurityState(clientIp);
@@ -620,15 +644,25 @@ export async function POST(request: Request) {
           deviceInfo,
         });
 
-        if (rateOutcome.shouldAlert) {
+        if (rateOutcome.shouldAlert || rateOutcome.blockType === 'ip_hourly') {
           sendSecurityAlertEmail({
             incidentType: 'mass_registration',
+            severity: rateOutcome.blockType === 'ip_ban' ? 'critical' : 'medium',
+            endpoint: '/api/auth/register',
+            method: 'POST',
             targetAccount: cleanEmail,
             ipAddress: clientIp,
             userAgent: userAgentStr,
             deviceInfo: deviceInfo.display,
             attemptCount: rateOutcome.attemptCount,
-            summaryNote: `IP ${clientIp} mencapai ${rateOutcome.attemptCount} kali percobaan pendaftaran akun dalam 24 jam dan telah diblokir otomatis selama 24 jam.`,
+            actionTaken:
+              rateOutcome.blockType === 'ip_ban'
+                ? 'Auto-Ban IP 24 Jam (429)'
+                : 'Rate Limit 1 Jam (429)',
+            summaryNote:
+              rateOutcome.blockType === 'ip_ban'
+                ? `IP ${clientIp} mencapai ${rateOutcome.attemptCount} kali percobaan pendaftaran akun dalam 24 jam dan telah diblokir otomatis selama 24 jam.`
+                : `IP ${clientIp} melewati batas 3 kali pendaftaran dalam 1 jam dan ditahan sementara.`,
           }).catch(() => {});
         }
 

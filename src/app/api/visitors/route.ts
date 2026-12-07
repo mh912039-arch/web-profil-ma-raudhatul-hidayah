@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { checkEndpointRateLimit } from '@/lib/rateLimiter';
-import { requireAuth } from '@/lib/auth';
+import { checkEndpointRateLimit, extractClientIp } from '@/lib/rateLimiter';
+import { requireAuth, getServerSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -352,7 +352,11 @@ export async function POST(req: NextRequest) {
 
     const reqPath = body.path || '/';
     const referrer = body.referrer || '';
-    const isSimulation = Boolean(body.isSimulation);
+    let isSimulation = false;
+    if (body.isSimulation) {
+      const sess = await getServerSession(req);
+      isSimulation = sess?.role === 'admin';
+    }
 
     // Filter out admin routes and internal API routes unless simulation
     if (!isSimulation && (reqPath.startsWith('/admin') || reqPath.startsWith('/api'))) {
@@ -360,10 +364,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Extract client IP
-    const cfIp = req.headers.get('cf-connecting-ip');
-    const forwarded = req.headers.get('x-forwarded-for');
-    const realIp = req.headers.get('x-real-ip');
-    const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
+    const clientIp = extractClientIp(req);
     const userAgent = req.headers.get('user-agent') || 'Browser';
 
     // Anti-Metric Flooding: batasi maksimal 20 pageviews per 60 detik per IP

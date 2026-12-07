@@ -1,7 +1,9 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readUsers, readRevokedUserKeys } from '@/lib/userStore';
+import { sendSecurityAlertEmail, SecurityIncidentType } from '@/lib/securityMailer';
+import { parseUserAgent } from '@/lib/deviceParser';
 
 export type UserRole = 'admin' | 'guru' | 'siswa';
 
@@ -117,6 +119,88 @@ export async function getServerSession(request?: Request): Promise<SessionData |
   return null;
 }
 
+async function emitAuthSecurityAlert(params: {
+  request?: Request;
+  incidentType: SecurityIncidentType;
+  targetAccount: string;
+  actor?: string;
+  summaryNote: string;
+  actionTaken: string;
+  severity?: 'critical' | 'high' | 'medium';
+}) {
+  try {
+    let cfRay: string | null = null;
+    let cfIp: string | null = null;
+    let vercelIp: string | null = null;
+    let realIp: string | null = null;
+    let forwarded: string | null = null;
+    let userAgent = '';
+    let endpoint = 'Protected API / Admin Route';
+    const method = params.request?.method || 'API';
+
+    if (params.request) {
+      cfRay = params.request.headers.get('cf-ray');
+      cfIp = params.request.headers.get('cf-connecting-ip');
+      vercelIp = params.request.headers.get('x-vercel-forwarded-for');
+      realIp = params.request.headers.get('x-real-ip');
+      forwarded = params.request.headers.get('x-forwarded-for');
+      userAgent = params.request.headers.get('user-agent') || '';
+      try {
+        endpoint = new URL(params.request.url).pathname;
+      } catch {}
+    } else {
+      const h = await headers();
+      cfRay = h.get('cf-ray');
+      cfIp = h.get('cf-connecting-ip');
+      vercelIp = h.get('x-vercel-forwarded-for');
+      realIp = h.get('x-real-ip');
+      forwarded = h.get('x-forwarded-for');
+      userAgent = h.get('user-agent') || '';
+      endpoint = h.get('x-invoke-path') || h.get('x-matched-path') || 'Protected API';
+    }
+
+    const rawIp =
+      (cfRay && cfIp ? cfIp.split(',')[0] : null) ||
+      vercelIp?.split(',')[0] ||
+      realIp?.split(',')[0] ||
+      forwarded?.split(',')[0] ||
+      '127.0.0.1';
+    const ipAddress = rawIp.trim().replace(/^::ffff:/, '') || '127.0.0.1';
+    const deviceInfo = parseUserAgent(userAgent);
+
+    sendSecurityAlertEmail({
+      incidentType: params.incidentType,
+      severity: params.severity || 'high',
+      targetAccount: params.targetAccount,
+      actor: params.actor,
+      endpoint,
+      method,
+      ipAddress,
+      userAgent,
+      deviceInfo: deviceInfo.display,
+      summaryNote: params.summaryNote,
+      actionTaken: params.actionTaken,
+    }).catch(() => {});
+  } catch {
+    // non-blocking
+  }
+}
+
+async function hasRawSessionToken(request?: Request): Promise<boolean> {
+  try {
+    const cookieStore = await cookies();
+    if (cookieStore.get(COOKIE_NAME)?.value) return true;
+  } catch {}
+  if (request) {
+    const cookieHeader = request.headers.get('cookie') || '';
+    const authHeader = request.headers.get('authorization') || '';
+    if (cookieHeader.includes(`${COOKIE_NAME}=`) || authHeader.startsWith('Bearer ')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Validasi ketat integritas sesi pengguna:
  * Memastikan akun yang tertera di session token MASIH ADA dan AKTIF di direktori pengguna,
@@ -187,6 +271,30 @@ export async function requireAuth(allowedRoles?: UserRole[], request?: Request):
   const session = await getServerSession(request);
 
   if (!session) {
+    const hadTamperedToken = await hasRawSessionToken(request);
+    const isMutating = request ? !['GET', 'HEAD'].includes(request.method.toUpperCase()) : false;
+    if (hadTamperedToken) {
+      emitAuthSecurityAlert({
+        request,
+        incidentType: 'tampered_or_revoked_session',
+        severity: 'critical',
+        targetAccount: 'Cookie mrh_session Tidak Valid / Palsu',
+        summaryNote:
+          'Seseorang mengirim cookie mrh_session atau Bearer token dengan signature tidak sah / kedaluwarsa.',
+        actionTaken: '401 Unauthorized (Token Ditolak)',
+      });
+    } else if (isMutating) {
+      emitAuthSecurityAlert({
+        request,
+        incidentType: 'unauthorized_admin_action',
+        severity: 'high',
+        targetAccount: 'Endpoint Terproteksi (Mutasi Data)',
+        summaryNote:
+          'Permintaan mutasi (POST/PUT/PATCH/DELETE) dikirim langsung ke endpoint terproteksi tanpa cookie sesi login.',
+        actionTaken: '401 Unauthorized (Diblokir)',
+      });
+    }
+
     return {
       authorized: false,
       session: null,
@@ -203,6 +311,16 @@ export async function requireAuth(allowedRoles?: UserRole[], request?: Request):
   // VALIDASI KETAT: Pastikan akun login pengguna masih ada dan aktif di direktori pengguna
   const validation = await validateSessionUser(session);
   if (!validation.valid) {
+    emitAuthSecurityAlert({
+      request,
+      incidentType: 'tampered_or_revoked_session',
+      severity: 'critical',
+      targetAccount: session.email || session.username || 'unknown',
+      actor: `${session.username} (${session.role})`,
+      summaryNote: `Sesi ditolak saat validasi server (alasan: ${validation.reason}). Kemungkinan memakai token lama setelah sandi diubah atau akun dihapus.`,
+      actionTaken: '401 Unauthorized + Hapus Cookie',
+    });
+
     const res = NextResponse.json(
       {
         success: false,
@@ -225,6 +343,16 @@ export async function requireAuth(allowedRoles?: UserRole[], request?: Request):
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(session.role)) {
+    emitAuthSecurityAlert({
+      request,
+      incidentType: 'privilege_escalation_attempt',
+      severity: 'critical',
+      targetAccount: `Akses Peran [${allowedRoles.join(', ')}]`,
+      actor: `${session.username} (${session.email || '-'}, role: ${session.role})`,
+      summaryNote: `Pengguna dengan peran "${session.role}" mencoba mengakses endpoint khusus [${allowedRoles.join(', ')}].`,
+      actionTaken: '403 Forbidden (Diblokir)',
+    });
+
     return {
       authorized: false,
       session,
@@ -273,6 +401,17 @@ export async function requireDeveloperAuth(request?: Request): Promise<{
   }
 
   if (!isDeveloperSession(auth.session)) {
+    emitAuthSecurityAlert({
+      request,
+      incidentType: 'privilege_escalation_attempt',
+      severity: 'critical',
+      targetAccount: 'Endpoint Khusus Developer Utama',
+      actor: `${auth.session?.username || 'admin'} (${auth.session?.email || '-'})`,
+      summaryNote:
+        'Administrator non-Developer mencoba mengakses endpoint pertahanan sistem / audit Developer.',
+      actionTaken: '403 Forbidden (Diblokir)',
+    });
+
     return {
       authorized: false,
       session: auth.session,

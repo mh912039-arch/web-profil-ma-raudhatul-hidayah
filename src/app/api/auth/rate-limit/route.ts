@@ -4,17 +4,27 @@ import {
   getActiveLockouts,
   unlockTarget,
   clearAllRateLimits,
+  extractClientIp,
 } from '@/lib/rateLimiter';
-import { sendSecurityAlertEmail } from '@/lib/securityMailer';
+import {
+  sendSecurityAlertEmail,
+  getDiscordWebhookConfig,
+  saveDiscordWebhookUrl,
+} from '@/lib/securityMailer';
+import { parseUserAgent } from '@/lib/deviceParser';
 
-export async function GET() {
-  const auth = await requireDeveloperAuth();
+export async function GET(request: Request) {
+  const auth = await requireDeveloperAuth(request);
   if (!auth.authorized) {
     return auth.response;
   }
 
   try {
-    const lockouts = await getActiveLockouts();
+    const [lockouts, discordCfg] = await Promise.all([
+      getActiveLockouts(),
+      getDiscordWebhookConfig(),
+    ]);
+
     return NextResponse.json({
       success: true,
       data: lockouts,
@@ -23,8 +33,11 @@ export async function GET() {
       smtpConfigured: Boolean(
         process.env.SMTP_PASS || process.env.GMAIL_APP_PASS || process.env.SMTP_PASSWORD
       ),
+      discordConfigured: Boolean(discordCfg.webhookUrl),
+      discordSource: discordCfg.source,
+      discordMaskedUrl: discordCfg.maskedUrl,
     });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
       { success: false, message: 'Gagal memuat data rate limiter.' },
       { status: 500 }
@@ -40,7 +53,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { action, key } = body;
+    const { action, key, webhookUrl } = body;
 
     if (action === 'clear_all') {
       await clearAllRateLimits();
@@ -57,36 +70,68 @@ export async function POST(request: Request) {
           success: true,
           message: `Target ${key} berhasil dibuka dari pembatasan.`,
         });
-      } else {
-        return NextResponse.json({
-          success: true,
-          message: `Target ${key} tidak ditemukan atau telah kedaluwarsa secara otomatis.`,
-        });
       }
+      return NextResponse.json({
+        success: true,
+        message: `Target ${key} tidak ditemukan atau telah kedaluwarsa secara otomatis.`,
+      });
+    }
+
+    if (action === 'save_discord_webhook') {
+      const saveResult = await saveDiscordWebhookUrl(typeof webhookUrl === 'string' ? webhookUrl : '');
+      const updatedCfg = await getDiscordWebhookConfig();
+      return NextResponse.json(
+        {
+          success: saveResult.success,
+          message: saveResult.message,
+          discordConfigured: Boolean(updatedCfg.webhookUrl),
+          discordSource: updatedCfg.source,
+          discordMaskedUrl: updatedCfg.maskedUrl,
+        },
+        { status: saveResult.success ? 200 : 400 }
+      );
     }
 
     if (action === 'test_alert') {
-      const cfIp = request.headers.get('cf-connecting-ip');
-      const forwarded = request.headers.get('x-forwarded-for');
-      const realIp = request.headers.get('x-real-ip');
-      const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '180.252.164.21';
+      const clientIp = extractClientIp(request);
+      const ua = request.headers.get('user-agent') || '';
+      const deviceInfo = parseUserAgent(ua);
 
       const result = await sendSecurityAlertEmail({
+        incidentType: 'system_test',
+        severity: 'info',
+        endpoint: '/api/auth/rate-limit',
+        method: 'POST',
         targetAccount: auth.session?.email || 'admin@raudlatulhidayah.sch.id',
+        actor: `${auth.session?.username || 'Developer'} (Simulasi Panel CMS)`,
         ipAddress: clientIp,
-        userAgent: request.headers.get('user-agent') || '',
-        deviceInfo: 'Pengujian Sistem Keamanan Mandiri (Admin CMS)',
-        attemptCount: 5,
+        userAgent: ua,
+        deviceInfo: `Pengujian Sistem Keamanan (${deviceInfo.display})`,
+        attemptCount: 1,
+        actionTaken: 'Simulasi Alert Multi-Saluran',
+        bypassThrottle: true,
       });
+
+      const parts: string[] = [];
+      parts.push(
+        result.success
+          ? `Email terkirim ke ${result.recipient}`
+          : `Email belum terkirim (${result.error || 'SMTP belum aktif'})`
+      );
+      parts.push(
+        result.discordSent
+          ? 'Discord Webhook terkirim'
+          : `Discord belum terkirim (${result.discordError || 'Webhook belum disetel'})`
+      );
 
       return NextResponse.json({
         success: true,
-        message: result.success
-          ? `Simulasi email peringatan keamanan berhasil dikirim ke ${result.recipient}.`
-          : `Simulasi teruji: ${result.error || 'SMTP belum aktif'}.`,
+        message: `Hasil Uji Alert: ${parts.join(' | ')}.`,
         geoInfo: result.geoInfo,
         recipient: result.recipient,
         emailSent: result.success,
+        discordSent: Boolean(result.discordSent),
+        discordError: result.discordError,
       });
     }
 
@@ -94,9 +139,9 @@ export async function POST(request: Request) {
       { success: false, message: 'Aksi tidak valid atau parameter tidak lengkap.' },
       { status: 400 }
     );
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, message: 'Gagal memproses pembukaan kunci rate limiter.' },
+      { success: false, message: 'Gagal memproses permintaan sistem keamanan.' },
       { status: 500 }
     );
   }

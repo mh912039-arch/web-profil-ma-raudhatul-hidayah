@@ -34,6 +34,7 @@ import {
   Mail,
   MapPin,
   Send,
+  Bell,
 } from 'lucide-react';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 
@@ -173,6 +174,10 @@ export const UsersTab: React.FC<UsersTabProps> = ({
   const [rateLimits, setRateLimits] = useState<any[]>([]);
   const [serverTime, setServerTime] = useState<number>(Date.now());
   const [targetAlertEmail, setTargetAlertEmail] = useState<string>('marhidayah.official@gmail.com');
+  const [discordConfigured, setDiscordConfigured] = useState<boolean>(false);
+  const [discordMaskedUrl, setDiscordMaskedUrl] = useState<string>('');
+  const [discordWebhookInput, setDiscordWebhookInput] = useState<string>('');
+  const [isSavingDiscord, setIsSavingDiscord] = useState<boolean>(false);
   const [isTestingAlert, setIsTestingAlert] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -350,10 +355,40 @@ export const UsersTab: React.FC<UsersTabProps> = ({
           setRateLimits(json.data);
           if (json.serverTime) setServerTime(json.serverTime);
           if (json.targetEmail) setTargetAlertEmail(json.targetEmail);
+          setDiscordConfigured(Boolean(json.discordConfigured));
+          setDiscordMaskedUrl(json.discordMaskedUrl || '');
         }
       }
     } catch {
       // non-blocking
+    }
+  };
+
+  const handleSaveDiscordWebhook = async () => {
+    if (!isCurrentDeveloper) return;
+    setIsSavingDiscord(true);
+    try {
+      const res = await fetch('/api/auth/rate-limit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_discord_webhook',
+          webhookUrl: discordWebhookInput.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setDiscordConfigured(Boolean(json.discordConfigured));
+        setDiscordMaskedUrl(json.discordMaskedUrl || '');
+        setDiscordWebhookInput('');
+        showNotification('success', json.message);
+      } else {
+        showNotification('error', json.message || 'Gagal menyimpan Discord Webhook.');
+      }
+    } catch {
+      showNotification('error', 'Terjadi kesalahan jaringan.');
+    } finally {
+      setIsSavingDiscord(false);
     }
   };
 
@@ -368,12 +403,9 @@ export const UsersTab: React.FC<UsersTabProps> = ({
       });
       const json = await res.json();
       if (json.success) {
-        const loc = json.geoInfo
-          ? `${json.geoInfo.city}, ${json.geoInfo.region}`
-          : 'Indonesia';
         showNotification(
-          'success',
-          `Simulasi teruji: Email diarahkan ke ${json.recipient || targetAlertEmail}. Lokasi: ${loc}. Koordinat & tautan peta Google Maps berhasil digenerate.`
+          json.emailSent || json.discordSent ? 'success' : 'error',
+          json.message || 'Simulasi notifikasi selesai diproses.'
         );
       } else {
         showNotification('error', json.message || 'Gagal menguji notifikasi keamanan.');
@@ -1316,19 +1348,35 @@ export const UsersTab: React.FC<UsersTabProps> = ({
                   <span>Email Alert: <strong className="text-slate-900 font-mono">{targetAlertEmail}</strong></span>
                 </div>
 
+                <div
+                  className={`flex items-center gap-1.5 text-[11.5px] px-2.5 py-1.5 rounded-xl border ${
+                    discordConfigured
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                      : 'bg-amber-50 text-amber-900 border-amber-200'
+                  }`}
+                >
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Discord SOC:{' '}
+                    <strong className="font-mono">
+                      {discordConfigured ? discordMaskedUrl || 'Aktif' : 'Belum Disetel'}
+                    </strong>
+                  </span>
+                </div>
+
                 <button
                   type="button"
                   onClick={handleTestSecurityAlert}
                   disabled={isTestingAlert}
                   className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold text-xs flex items-center gap-1.5 shrink-0 transition-colors active:scale-95 cursor-pointer disabled:opacity-60"
-                  title="Kirim simulasi email peringatan keamanan ke alamat email terdaftar"
+                  title="Kirim simulasi peringatan keamanan ke Email & Discord sekaligus"
                 >
                   {isTestingAlert ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Send className="w-3.5 h-3.5" />
                   )}
-                  <span>Uji Notifikasi Alert</span>
+                  <span>Uji Email &amp; Discord</span>
                 </button>
 
                 {rateLimits.filter((r) => r.lockedUntil && r.lockedUntil > serverTime).length > 0 && (
@@ -1342,6 +1390,36 @@ export const UsersTab: React.FC<UsersTabProps> = ({
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* Konfigurasi Discord Webhook Real-Time untuk Software Engineer */}
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="flex-1 min-w-0">
+                <input
+                  type="url"
+                  value={discordWebhookInput}
+                  onChange={(e) => setDiscordWebhookInput(e.target.value)}
+                  placeholder={
+                    discordConfigured
+                      ? `Webhook aktif (${discordMaskedUrl}). Tempel URL baru untuk mengganti...`
+                      : 'Tempel Discord Webhook URL (https://discord.com/api/webhooks/...) untuk alert real-time'
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveDiscordWebhook}
+                disabled={isSavingDiscord || !discordWebhookInput.trim()}
+                className="px-3.5 py-2 rounded-xl bg-[#1e3a8a] hover:bg-blue-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              >
+                {isSavingDiscord ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>Simpan Discord Webhook</span>
+              </button>
             </div>
 
             {/* Locked Targets List or Clean State */}

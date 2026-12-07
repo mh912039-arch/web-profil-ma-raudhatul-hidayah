@@ -3,10 +3,12 @@ import fs from 'fs/promises';
 import path from 'path';
 import { supabaseAdmin } from '@/lib/supabaseClient';
 import { requireAuth, getServerSession } from '@/lib/auth';
-import { checkEndpointRateLimit } from '@/lib/rateLimiter';
+import { checkEndpointRateLimit, extractClientIp } from '@/lib/rateLimiter';
 import { sanitizeText, sanitizeEmail, sanitizePhone } from '@/lib/sanitizer';
 import { contactFormSchema } from '@/lib/schemas';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { parseUserAgent } from '@/lib/deviceParser';
+import { sendSecurityAlertEmail } from '@/lib/securityMailer';
 
 const dataFilePath = path.join(process.cwd(), 'src', 'data', 'messagesData.json');
 
@@ -86,14 +88,25 @@ export async function POST(request: Request) {
     const isAdmin = session?.role === 'admin';
 
     // 0. Proteksi Batas Frekuensi Pengiriman Pesan Kontak (Anti Spam Flooding)
-    const cfIp = request.headers.get('cf-connecting-ip');
-    const forwarded = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
+    const clientIp = extractClientIp(request);
+    const ua = request.headers.get('user-agent') || '';
+    const deviceInfo = parseUserAgent(ua);
 
     if (!isAdmin) {
       const rateCheck = checkEndpointRateLimit(clientIp, 'contact', 5, 15 * 60);
       if (!rateCheck.allowed) {
+        sendSecurityAlertEmail({
+          incidentType: 'form_bot_or_spam',
+          severity: 'medium',
+          endpoint: '/api/contact',
+          method: 'POST',
+          targetAccount: 'Spam Formulir Kontak',
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '429 Rate Limit',
+        }).catch(() => {});
+
         return NextResponse.json(
           {
             success: false,
@@ -134,6 +147,18 @@ export async function POST(request: Request) {
 
     // Anti-Bot Honeypot Protection: tolak bot pengirim spam secara otomatis
     if (!isAdmin && (validData.hp_website || validData.bot_field || validData.website)) {
+      sendSecurityAlertEmail({
+        incidentType: 'form_bot_or_spam',
+        severity: 'high',
+        endpoint: '/api/contact',
+        method: 'POST',
+        targetAccount: validData.name || 'Bot Kontak',
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: 'Honeypot Bot Dibuang',
+      }).catch(() => {});
+
       return NextResponse.json({
         success: true,
         message: 'Pesan berhasil dikirim dan tersimpan.',
@@ -144,6 +169,18 @@ export async function POST(request: Request) {
     if (!isAdmin) {
       const turnstileResult = await verifyTurnstileToken(validData.turnstileToken, clientIp);
       if (!turnstileResult.success) {
+        sendSecurityAlertEmail({
+          incidentType: 'form_bot_or_spam',
+          severity: 'medium',
+          endpoint: '/api/contact',
+          method: 'POST',
+          targetAccount: validData.name || 'Turnstile Gagal Kontak',
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Turnstile Ditolak',
+        }).catch(() => {});
+
         return NextResponse.json(
           {
             success: false,

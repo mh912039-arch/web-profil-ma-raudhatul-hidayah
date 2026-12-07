@@ -81,15 +81,20 @@ export async function POST(request: Request) {
         // non-blocking
       }
 
-      // Kirim Notifikasi Email Darurat Asinkron dengan Koordinat Google Maps
+      // Kirim Notifikasi Email & Discord Darurat Asinkron dengan Koordinat Google Maps
       sendSecurityAlertEmail({
+        incidentType: 'login_brute_force',
+        severity: 'high',
+        endpoint: '/api/auth/login',
+        method: 'POST',
         targetAccount: idLower,
         ipAddress: clientIp,
         userAgent: userAgentStr,
         deviceInfo: `${deviceInfo.os} (${deviceInfo.browser})`,
         attemptCount: 5,
+        actionTaken: 'Akun & IP Diblokir 15 Menit',
       }).catch((err) => {
-        console.warn('[SECURITY] Gagal mengirim email alert insiden:', err);
+        console.warn('[SECURITY] Gagal mengirim alert insiden:', err);
       });
     };
 

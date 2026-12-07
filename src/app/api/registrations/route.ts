@@ -4,10 +4,12 @@ import path from 'path';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { requireAuth, getServerSession } from '@/lib/auth';
 import { deleteStorageFile, deleteMultipleStorageFiles } from '@/lib/storageHelper';
-import { checkEndpointRateLimit } from '@/lib/rateLimiter';
+import { checkEndpointRateLimit, extractClientIp } from '@/lib/rateLimiter';
 import { sanitizeText, sanitizePhone } from '@/lib/sanitizer';
 import { ppdbRegistrationSchema } from '@/lib/schemas';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { parseUserAgent } from '@/lib/deviceParser';
+import { sendSecurityAlertEmail } from '@/lib/securityMailer';
 
 const dataFilePath = path.join(process.cwd(), 'src', 'data', 'ppdbRegistrationsData.json');
 
@@ -125,15 +127,26 @@ export async function POST(request: Request) {
     const session = await getServerSession(request);
     const isAdmin = session?.role === 'admin';
 
-    const cfIp = request.headers.get('cf-connecting-ip');
-    const forwarded = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
+    const clientIp = extractClientIp(request);
+    const ua = request.headers.get('user-agent') || '';
+    const deviceInfo = parseUserAgent(ua);
 
     // Rate limiter hanya untuk pengunjung publik
     if (!isAdmin) {
       const rateCheck = checkEndpointRateLimit(clientIp, 'ppdb_reg', 10, 30 * 60);
       if (!rateCheck.allowed) {
+        sendSecurityAlertEmail({
+          incidentType: 'form_bot_or_spam',
+          severity: 'medium',
+          endpoint: '/api/registrations',
+          method: 'POST',
+          targetAccount: 'Spam Formulir PPDB',
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '429 Rate Limit',
+        }).catch(() => {});
+
         return NextResponse.json(
           {
             success: false,
@@ -174,6 +187,18 @@ export async function POST(request: Request) {
 
     // Anti-Bot Honeypot Protection: buang bot secara diam-diam (hanya jika bukan admin)
     if (!isAdmin && (validData.hp_website || validData.bot_field || validData.website)) {
+      sendSecurityAlertEmail({
+        incidentType: 'form_bot_or_spam',
+        severity: 'high',
+        endpoint: '/api/registrations',
+        method: 'POST',
+        targetAccount: validData.full_name || 'Bot PPDB',
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: 'Honeypot Bot Dibuang',
+      }).catch(() => {});
+
       return NextResponse.json(
         {
           success: true,
@@ -188,6 +213,18 @@ export async function POST(request: Request) {
     if (!isAdmin) {
       const turnstileResult = await verifyTurnstileToken(validData.turnstileToken, clientIp);
       if (!turnstileResult.success) {
+        sendSecurityAlertEmail({
+          incidentType: 'form_bot_or_spam',
+          severity: 'medium',
+          endpoint: '/api/registrations',
+          method: 'POST',
+          targetAccount: validData.full_name || 'Turnstile Gagal PPDB',
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Turnstile Ditolak',
+        }).catch(() => {});
+
         return NextResponse.json(
           {
             success: false,

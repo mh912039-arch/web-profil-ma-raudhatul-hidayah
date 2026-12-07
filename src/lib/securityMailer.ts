@@ -1,6 +1,20 @@
 import nodemailer from 'nodemailer';
 import { getIpGeolocation, GeoIpInfo } from './geoIp';
-import { supabase } from './supabaseClient';
+import { supabaseAdmin } from './supabaseClient';
+
+export type SecurityIncidentType =
+  | 'login_brute_force'
+  | 'mass_registration'
+  | 'honeypot_bot'
+  | 'global_register_surge'
+  | 'unauthorized_admin_action'
+  | 'privilege_escalation_attempt'
+  | 'tampered_or_revoked_session'
+  | 'csrf_origin_blocked'
+  | 'malicious_file_upload'
+  | 'form_bot_or_spam'
+  | 'sensitive_account_change'
+  | 'system_test';
 
 export interface SecurityIncidentData {
   targetAccount: string;
@@ -9,8 +23,25 @@ export interface SecurityIncidentData {
   deviceInfo?: string;
   attemptCount?: number;
   timestamp?: string;
-  incidentType?: 'login_brute_force' | 'mass_registration' | 'honeypot_bot' | 'global_register_surge';
+  incidentType?: SecurityIncidentType;
   summaryNote?: string;
+  endpoint?: string;
+  method?: string;
+  severity?: 'critical' | 'high' | 'medium' | 'info';
+  actor?: string;
+  actionTaken?: string;
+  bypassThrottle?: boolean;
+}
+
+export interface SecurityAlertResult {
+  success: boolean;
+  messageId?: string;
+  recipient: string;
+  discordSent?: boolean;
+  discordError?: string;
+  throttled?: boolean;
+  geoInfo: GeoIpInfo;
+  error?: string;
 }
 
 function escapeHtml(text?: string): string {
@@ -23,16 +54,351 @@ function escapeHtml(text?: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export interface SecurityAlertResult {
-  success: boolean;
-  messageId?: string;
-  recipient: string;
-  geoInfo: GeoIpInfo;
-  error?: string;
+// Anti-spam throttle untuk mencegah ratusan alert identik membanjiri Discord/Gmail
+const alertThrottleMap = new Map<string, number>();
+const ALERT_THROTTLE_MS = 60 * 1000; // 60 detik per (tipe + IP + endpoint)
+
+const INCIDENT_META: Record<
+  SecurityIncidentType,
+  {
+    headerTitle: string;
+    statusBadge: string;
+    bannerDesc: string;
+    discordTitle: string;
+    defaultSeverity: 'critical' | 'high' | 'medium' | 'info';
+  }
+> = {
+  login_brute_force: {
+    headerTitle: 'Peringatan Percobaan Masuk Tidak Sah',
+    statusBadge: 'Status: Akses Diblokir Otomatis (5 Kali Sandi Salah)',
+    bannerDesc:
+      'Sistem pertahanan anti-brute force mendeteksi aktivitas mencurigakan yang mencoba mengakses akun portal madrasah Anda. Perangkat penyerang telah dibekukan selama 15 menit.',
+    discordTitle: 'Brute-Force Login Diblokir',
+    defaultSeverity: 'high',
+  },
+  mass_registration: {
+    headerTitle: 'Peringatan Spam Pendaftaran Akun Massal',
+    statusBadge: 'Status: Auto-Ban IP Aktif Selama 24 Jam',
+    bannerDesc:
+      'Sistem mendeteksi percobaan pendaftaran akun berulang dari jaringan ini. Alamat IP pelaku telah dibekukan selama 24 jam penuh dan seluruh akun baru tetap ditahan berstatus Nonaktif.',
+    discordTitle: 'Spam Registrasi Massal (Auto-Ban 24h)',
+    defaultSeverity: 'high',
+  },
+  honeypot_bot: {
+    headerTitle: 'Serangan Bot Pendaftaran Otomatis Dicegat',
+    statusBadge: 'Status: IP Pelaku Dibekukan 24 Jam (Jebakan Honeypot)',
+    bannerDesc:
+      'Skrip otomatis atau bot terdeteksi mencoba mengisi formulir pendaftaran portal. Alamat IP langsung dimasukkan ke daftar blokir 24 jam.',
+    discordTitle: 'Bot Honeypot Tertangkap',
+    defaultSeverity: 'high',
+  },
+  global_register_surge: {
+    headerTitle: 'Darurat: Lonjakan Pendaftaran Massal (Surge Guard Aktif)',
+    statusBadge: 'Status: Pendaftaran Mandiri Ditutup Sementara 1 Jam',
+    bannerDesc:
+      'Terdeteksi lonjakan pengajuan akun serentak dari berbagai jaringan dalam waktu singkat. Sistem mengaktifkan mode proteksi sementara selama 60 menit untuk melindungi basis data sekolah.',
+    discordTitle: 'DARURAT: Global Register Surge Guard Aktif',
+    defaultSeverity: 'critical',
+  },
+  unauthorized_admin_action: {
+    headerTitle: 'Percobaan Akses Endpoint Admin Tanpa Izin',
+    statusBadge: 'Status: Ditolak 401 Unauthorized',
+    bannerDesc:
+      'Terdeteksi permintaan modifikasi data pada endpoint administrasi atau API sensitif tanpa sesi login yang sah.',
+    discordTitle: 'Percobaan Akses Endpoint Terproteksi (401)',
+    defaultSeverity: 'high',
+  },
+  privilege_escalation_attempt: {
+    headerTitle: 'Peringatan Kritis: Upaya Eskalasi Hak Akses / Ubah Admin',
+    statusBadge: 'Status: Ditolak 403 Forbidden',
+    bannerDesc:
+      'Terdeteksi percobaan ilegal untuk mengakses fitur terlarang atau memodifikasi akun Administrator / Developer Utama.',
+    discordTitle: 'CRITICAL: Upaya Eskalasi Hak Akses / Ubah Admin',
+    defaultSeverity: 'critical',
+  },
+  tampered_or_revoked_session: {
+    headerTitle: 'Peringatan Kritis: Cookie Sesi Palsu atau Telah Dicabut',
+    statusBadge: 'Status: Token Ditolak & Cookie Dihapus (401)',
+    bannerDesc:
+      'Seseorang mengirim cookie sesi mrh_session yang tidak valid, dimodifikasi, atau sudah kedaluwarsa karena perubahan kata sandi / pencabutan sesi.',
+    discordTitle: 'CRITICAL: Token Cookie Dimanipulasi / Sesi Dicabut',
+    defaultSeverity: 'critical',
+  },
+  csrf_origin_blocked: {
+    headerTitle: 'Permintaan Lintas Situs (CSRF / Origin Asing) Diblokir',
+    statusBadge: 'Status: Ditolak 403 Origin Check',
+    bannerDesc:
+      'Permintaan mencurigakan datang dari origin eksternal atau header cross-site yang tidak diizinkan.',
+    discordTitle: 'CSRF / Cross-Site Request Diblokir',
+    defaultSeverity: 'high',
+  },
+  malicious_file_upload: {
+    headerTitle: 'Percobaan Unggah Berkas Berbahaya / Palsu Dicegat',
+    statusBadge: 'Status: Ditolak Magic-Bytes Firewall (400/429)',
+    bannerDesc:
+      'Terdeteksi upaya mengunggah berkas dengan signature bukan gambar/PDF asli atau melebihi batas frekuensi unggah.',
+    discordTitle: 'Percobaan Upload Berkas Berbahaya / Storage Flood',
+    defaultSeverity: 'high',
+  },
+  form_bot_or_spam: {
+    headerTitle: 'Aktivitas Bot / Spam Formulir Publik Dicegat',
+    statusBadge: 'Status: Diblokir Turnstile / Honeypot / Rate Limit',
+    bannerDesc:
+      'Formulir publik (PPDB / Kontak) menerima pengajuan tanpa verifikasi Turnstile yang sah atau melebihi batas frekuensi.',
+    discordTitle: 'Spam / Bot Formulir Publik (PPDB/Kontak)',
+    defaultSeverity: 'medium',
+  },
+  sensitive_account_change: {
+    headerTitle: 'Audit Keamanan: Perubahan Akun Administrator / Sandi',
+    statusBadge: 'Status: Audit Log Tercatat & Sesi Lama Diputus',
+    bannerDesc:
+      'Terjadi perubahan kata sandi atau akun berhak akses tinggi di Portal Madrasah. Seluruh sesi login sebelumnya otomatis dimatikan.',
+    discordTitle: 'AUDIT CRITICAL: Perubahan Akun Admin / Kata Sandi',
+    defaultSeverity: 'critical',
+  },
+  system_test: {
+    headerTitle: 'Pengujian Sistem Notifikasi Keamanan Portal',
+    statusBadge: 'Status: Simulasi Aktif (Email & Discord Webhook)',
+    bannerDesc:
+      'Ini adalah pengiriman uji coba resmi untuk memastikan saluran notifikasi insiden keamanan (Email & Discord) bekerja dengan baik.',
+    discordTitle: 'Test Koneksi Alert Keamanan Portal',
+    defaultSeverity: 'info',
+  },
+};
+
+/**
+ * Validasi format resmi Discord Webhook URL
+ */
+export function isValidDiscordWebhookUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9._-]+$/.test(
+    trimmed
+  );
 }
 
 /**
- * Buat template HTML email resmi peringatan keamanan insiden brute-force
+ * Ambil konfigurasi Discord Webhook dari Environment Variable atau Supabase (SYS_DISCORD)
+ */
+export async function getDiscordWebhookConfig(): Promise<{
+  webhookUrl: string | null;
+  source: 'env' | 'database' | 'none';
+  maskedUrl: string | null;
+}> {
+  const envUrl = (
+    process.env.DISCORD_SECURITY_WEBHOOK_URL ||
+    process.env.DISCORD_WEBHOOK_URL ||
+    ''
+  ).trim();
+
+  if (isValidDiscordWebhookUrl(envUrl)) {
+    const parts = envUrl.split('/');
+    const tail = parts[parts.length - 1] || '';
+    return {
+      webhookUrl: envUrl,
+      source: 'env',
+      maskedUrl: `https://discord.com/api/webhooks/${parts[parts.length - 2] || '***'}/...${tail.slice(-6)}`,
+    };
+  }
+
+  try {
+    const { data } = await supabaseAdmin
+      .from('teachers_staff')
+      .select('education')
+      .eq('code', 'SYS_DISCORD')
+      .maybeSingle();
+
+    if (data?.education) {
+      const parsed = JSON.parse(data.education);
+      const dbUrl = typeof parsed?.webhookUrl === 'string' ? parsed.webhookUrl.trim() : '';
+      if (isValidDiscordWebhookUrl(dbUrl)) {
+        const parts = dbUrl.split('/');
+        const tail = parts[parts.length - 1] || '';
+        return {
+          webhookUrl: dbUrl,
+          source: 'database',
+          maskedUrl: `https://discord.com/api/webhooks/${parts[parts.length - 2] || '***'}/...${tail.slice(-6)}`,
+        };
+      }
+    }
+  } catch {
+    // non-blocking
+  }
+
+  return { webhookUrl: null, source: 'none', maskedUrl: null };
+}
+
+/**
+ * Simpan / hapus Discord Webhook URL di Supabase (SYS_DISCORD) untuk panel Developer CMS
+ */
+export async function saveDiscordWebhookUrl(webhookUrl: string): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  const cleanUrl = webhookUrl.trim();
+  if (cleanUrl !== '' && !isValidDiscordWebhookUrl(cleanUrl)) {
+    return {
+      success: false,
+      message: 'Format Discord Webhook URL tidak valid. Gunakan URL resmi https://discord.com/api/webhooks/...',
+    };
+  }
+
+  try {
+    const payload = JSON.stringify({
+      webhookUrl: cleanUrl,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const { data: updated, error: updErr } = await supabaseAdmin
+      .from('teachers_staff')
+      .update({
+        education: payload,
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('code', 'SYS_DISCORD')
+      .select('id');
+
+    if (updErr || !updated || updated.length === 0) {
+      const { error: insErr } = await supabaseAdmin.from('teachers_staff').insert({
+        name: 'Sistem Webhook Keamanan Discord',
+        code: 'SYS_DISCORD',
+        category_label: 'Sistem',
+        subject_name: 'Discord Security Webhook',
+        education: payload,
+        order_no: 9992,
+        role: 'system',
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      });
+      if (insErr) {
+        return { success: false, message: 'Gagal menyimpan webhook Discord ke database.' };
+      }
+    }
+
+    return {
+      success: true,
+      message: cleanUrl
+        ? 'Discord Webhook Keamanan berhasil disimpan dan langsung aktif.'
+        : 'Discord Webhook di database berhasil dihapus.',
+    };
+  } catch (err: any) {
+    return { success: false, message: err?.message || 'Gagal menyimpan konfigurasi Discord.' };
+  }
+}
+
+/**
+ * Kirim Alert Teknis ke Discord Webhook (Format Embed untuk Software Engineer)
+ */
+async function sendDiscordSecurityEmbed(
+  data: SecurityIncidentData,
+  geo: GeoIpInfo,
+  timeFormatted: string
+): Promise<{ sent: boolean; error?: string }> {
+  const cfg = await getDiscordWebhookConfig();
+  if (!cfg.webhookUrl) {
+    return { sent: false, error: 'DISCORD_SECURITY_WEBHOOK_URL belum dikonfigurasi.' };
+  }
+
+  const incidentType = data.incidentType || 'login_brute_force';
+  const meta = INCIDENT_META[incidentType];
+  const severity = data.severity || meta.defaultSeverity;
+
+  const colorMap: Record<typeof severity, number> = {
+    critical: 0xdc2626,
+    high: 0xea580c,
+    medium: 0xd97706,
+    info: 0x1e3a8a,
+  };
+
+  const coordText =
+    geo.lat !== null && geo.lon !== null ? `${geo.lat}, ${geo.lon}` : 'Perkiraan Kota';
+
+  const endpointDisplay = data.endpoint
+    ? `${data.method ? `${data.method} ` : ''}${data.endpoint}`
+    : 'Portal Security Guard';
+
+  const embedPayload = {
+    username: 'MRH Security Monitor',
+    embeds: [
+      {
+        title: `[${severity.toUpperCase()}] ${meta.discordTitle}`,
+        description: (data.summaryNote || meta.bannerDesc).slice(0, 1500),
+        color: colorMap[severity],
+        fields: [
+          {
+            name: 'Endpoint / Route',
+            value: `\`${endpointDisplay.slice(0, 180)}\``,
+            inline: true,
+          },
+          {
+            name: 'Target / Akun',
+            value: `\`${(data.targetAccount || '-').slice(0, 180)}\``,
+            inline: true,
+          },
+          {
+            name: 'Tindakan Sistem',
+            value: `\`${(data.actionTaken || meta.statusBadge).slice(0, 180)}\``,
+            inline: true,
+          },
+          {
+            name: 'IP Penyerang',
+            value: `\`${geo.ip}\``,
+            inline: true,
+          },
+          {
+            name: 'Lokasi & ISP',
+            value: `${geo.city}, ${geo.region}, ${geo.country}\nISP: ${geo.isp}`,
+            inline: true,
+          },
+          {
+            name: 'Aktor / Percobaan',
+            value: `Actor: \`${(data.actor || 'Eksternal / Publik').slice(0, 80)}\`\nHits: \`${data.attemptCount ?? 1}\``,
+            inline: true,
+          },
+          {
+            name: 'Perangkat & User-Agent',
+            value: `\`${(data.deviceInfo || data.userAgent || 'Tidak Teridentifikasi').slice(0, 300)}\``,
+            inline: false,
+          },
+          {
+            name: 'Peta & Koordinat',
+            value: `[Google Maps (${coordText})](${geo.mapsUrl})`,
+            inline: false,
+          },
+        ],
+        footer: {
+          text: `MAS Raudlatul Hidayah SOC • ${timeFormatted}`,
+        },
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+
+  try {
+    const res = await fetch(cfg.webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(embedPayload),
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        sent: false,
+        error: `Discord HTTP ${res.status}: ${errText.slice(0, 120)}`,
+      };
+    }
+
+    return { sent: true };
+  } catch (err: any) {
+    return { sent: false, error: err?.message || 'Gagal menghubungi Discord Webhook.' };
+  }
+}
+
+/**
+ * Buat template HTML email resmi peringatan keamanan insiden
  */
 function buildSecurityAlertHtml(
   data: SecurityIncidentData,
@@ -43,40 +409,20 @@ function buildSecurityAlertHtml(
   const coordText =
     geo.lat !== null && geo.lon !== null ? `${geo.lat}, ${geo.lon}` : 'Perkiraan Wilayah Kota';
 
-  const incidentMeta: Record<NonNullable<SecurityIncidentData['incidentType']>, { headerTitle: string; statusBadge: string; bannerDesc: string }> = {
-    login_brute_force: {
-      headerTitle: 'Peringatan Percobaan Masuk Tidak Sah',
-      statusBadge: 'Status: Akses Diblokir Otomatis (5 Kali Sandi Salah)',
-      bannerDesc: 'Sistem pertahanan anti-brute force mendeteksi aktivitas mencurigakan yang mencoba mengakses akun portal madrasah Anda. Perangkat penyerang telah dibekukan selama 15 menit.',
-    },
-    mass_registration: {
-      headerTitle: 'Peringatan Spam Pendaftaran Akun Massal',
-      statusBadge: 'Status: Auto-Ban IP Aktif Selama 24 Jam',
-      bannerDesc: 'Sistem mendeteksi percobaan pendaftaran akun berulang dari jaringan ini. Alamat IP pelaku telah dibekukan selama 24 jam penuh dan seluruh akun baru tetap ditahan berstatus Nonaktif.',
-    },
-    honeypot_bot: {
-      headerTitle: 'Serangan Bot Pendaftaran Otomatis Dicegat',
-      statusBadge: 'Status: IP Pelaku Dibekukan Permanen 24 Jam (Jebakan Honeypot)',
-      bannerDesc: 'Skrip otomatis atau bot terdeteksi mencoba mengisi formulir pendaftaran portal. Alamat IP langsung dimasukkan ke daftar blokir 24 jam.',
-    },
-    global_register_surge: {
-      headerTitle: 'Darurat: Lonjakan Pendaftaran Massal (Surge Guard Aktif)',
-      statusBadge: 'Status: Pendaftaran Mandiri Ditutup Sementara 1 Jam',
-      bannerDesc: 'Terdeteksi lonjakan pengajuan akun serentak dari berbagai jaringan dalam waktu singkat. Sistem mengaktifkan mode proteksi sementara selama 60 menit untuk melindungi basis data sekolah.',
-    },
-  };
-
-  const meta = incidentMeta[data.incidentType || 'login_brute_force'];
+  const meta = INCIDENT_META[data.incidentType || 'login_brute_force'];
   const safeTarget = escapeHtml(data.targetAccount);
   const safeDevice = escapeHtml(data.deviceInfo || 'Tidak Teridentifikasi');
   const safeNote = escapeHtml(data.summaryNote);
+  const safeEndpoint = escapeHtml(data.endpoint ? `${data.method ? `${data.method} ` : ''}${data.endpoint}` : '-');
+  const safeActor = escapeHtml(data.actor || 'Eksternal / Tidak Terautentikasi');
+  const safeAction = escapeHtml(data.actionTaken || meta.statusBadge);
 
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Peringatan Keamanan Insiden Brute-Force</title>
+  <title>Peringatan Keamanan Portal</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; line-height: 1.6;">
   <div style="max-width: 600px; margin: 30px auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);">
@@ -94,7 +440,7 @@ function buildSecurityAlertHtml(
     <!-- Alert Banner -->
     <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 16px 24px; margin: 24px 32px 0 32px; border-radius: 8px;">
       <p style="margin: 0; color: #991b1b; font-size: 13px; font-weight: 700;">
-        ${meta.statusBadge}
+        ${safeAction}
       </p>
       <p style="margin: 4px 0 0 0; color: #7f1d1d; font-size: 12.5px;">
         ${safeNote || meta.bannerDesc}
@@ -104,7 +450,7 @@ function buildSecurityAlertHtml(
     <!-- Main Content -->
     <div style="padding: 24px 32px 32px 32px;">
       <p style="margin: 0 0 18px 0; font-size: 13.5px; color: #334155;">
-        Berikut adalah rincian data teknis dan lokasi geografis dari upaya masuk yang dicegat oleh sistem keamanan:
+        Berikut adalah rincian data teknis dan lokasi geografis dari aktivitas yang dicegat oleh sistem keamanan:
       </p>
 
       <!-- Technical Details Table -->
@@ -115,16 +461,24 @@ function buildSecurityAlertHtml(
             <td style="padding: 10px 12px; color: #0f172a; font-weight: 700; font-family: monospace;">${safeTarget}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9; background-color: #f8fafc;">
+            <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Endpoint / Jalur</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600; font-family: monospace;">${safeEndpoint}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #f1f5f9;">
+            <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Aktor / Sesi</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600; font-family: monospace;">${safeActor}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #f1f5f9; background-color: #f8fafc;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Waktu Insiden</td>
             <td style="padding: 10px 12px; color: #0f172a; font-weight: 600;">${timeFormatted}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Alamat IP Pelaku</td>
-            <td style="padding: 10px 12px; color: #1e3a8a; font-weight: 800; font-family: monospace;">${geo.ip}</td>
+            <td style="padding: 10px 12px; color: #1e3a8a; font-weight: 800; font-family: monospace;">${escapeHtml(geo.ip)}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9; background-color: #f8fafc;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Perkiraan Lokasi</td>
-            <td style="padding: 10px 12px; color: #0f172a; font-weight: 700;">${geo.city}, ${geo.region}, ${geo.country}</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 700;">${escapeHtml(geo.city)}, ${escapeHtml(geo.region)}, ${escapeHtml(geo.country)}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Koordinat Geografis</td>
@@ -132,7 +486,7 @@ function buildSecurityAlertHtml(
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9; background-color: #f8fafc;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Penyedia Jaringan (ISP)</td>
-            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600;">${geo.isp}</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600;">${escapeHtml(geo.isp)}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Perangkat &amp; Browser</td>
@@ -144,7 +498,7 @@ function buildSecurityAlertHtml(
       <!-- Google Maps CTA Button -->
       <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 24px;">
         <p style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #0f172a;">
-          Tinjau Titik Lokasi Penyerang di Peta:
+          Tinjau Titik Lokasi Pelaku di Peta:
         </p>
         <a href="${geo.mapsUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #1e3a8a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 28px; border-radius: 8px; box-shadow: 0 2px 4px rgba(30, 58, 138, 0.2);">
           Buka Lokasi di Google Maps
@@ -152,18 +506,6 @@ function buildSecurityAlertHtml(
         <p style="margin: 10px 0 0 0; font-size: 11px; color: #64748b;">
           Akurasi koordinat bergantung pada node jaringan publik yang disediakan oleh operator ISP bersangkutan.
         </p>
-      </div>
-
-      <!-- Action Recommendation -->
-      <div style="background-color: #f1f5f9; border-radius: 8px; padding: 16px 20px; margin-bottom: 24px;">
-        <p style="margin: 0 0 8px 0; font-size: 12.5px; font-weight: 700; color: #0f172a;">
-          Rekomendasi Tindakan untuk Administrator:
-        </p>
-        <ul style="margin: 0; padding-left: 20px; font-size: 12px; color: #475569;">
-          <li style="margin-bottom: 4px;">Jika ini bukan percobaan masuk dari Anda, pastikan kata sandi akun madrasah tetap kuat dan unik.</li>
-          <li style="margin-bottom: 4px;">Anda dapat meninjau log sesi aktif atau membuka blokir jika diperlukan melalui panel Admin CMS.</li>
-          <li>Sistem akan tetap memantau secara real-time dan menolak seluruh lalu lintas dari IP tersebut selama masa penangguhan.</li>
-        </ul>
       </div>
 
       <!-- Admin Portal CTA Link -->
@@ -180,7 +522,7 @@ function buildSecurityAlertHtml(
         Pemberitahuan Otomatis dari Security Daemon &bull; MA Raudlatul Hidayah Mauk, Kab. Tangerang
       </p>
       <p style="margin: 0;">
-        Email ini dikirimkan ke alamat darurat terdaftar: <strong style="color: #334155;">${recipientEmail}</strong>
+        Email ini dikirimkan ke alamat darurat terdaftar: <strong style="color: #334155;">${escapeHtml(recipientEmail)}</strong>
       </p>
     </div>
 
@@ -190,7 +532,7 @@ function buildSecurityAlertHtml(
 }
 
 /**
- * Inisialisasi Transporter Nodemailer (Mendukung Gmail SMTP, Vercel Env, dan Supabase Database Fallback)
+ * Inisialisasi Transporter Nodemailer (Mendukung Gmail SMTP, Vercel Env, dan Supabase Database Fallback via Admin Client)
  */
 async function createEmailTransporter() {
   let host = process.env.SMTP_HOST || 'smtp.gmail.com';
@@ -198,10 +540,10 @@ async function createEmailTransporter() {
   let user = process.env.SMTP_USER || process.env.GMAIL_USER || 'pkm28979@gmail.com';
   let pass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASS || process.env.SMTP_PASSWORD;
 
-  // Jika env variable di Vercel belum disetel, ambil dari Supabase database
+  // Jika env variable di Vercel belum disetel, ambil dari Supabase database menggunakan supabaseAdmin (aman dari RLS)
   if (!pass) {
     try {
-      const { data } = await supabase
+      const { data } = await supabaseAdmin
         .from('teachers_staff')
         .select('education')
         .eq('code', 'SYS_SMTP')
@@ -222,40 +564,69 @@ async function createEmailTransporter() {
   }
 
   if (!pass) {
-    return null; // SMTP belum dikonfigurasi kata sandi aplikasinya
+    return null;
   }
 
-  // Jika Gmail
   if (host.includes('gmail.com')) {
     return nodemailer.createTransport({
       service: 'gmail',
-      auth: {
-        user,
-        pass,
-      },
+      auth: { user, pass },
     });
   }
 
-  // Generic SMTP
   return nodemailer.createTransport({
     host,
     port,
     secure: port === 465 || process.env.SMTP_SECURE === 'true',
-    auth: {
-      user,
-      pass,
-    },
+    auth: { user, pass },
   });
 }
 
 /**
- * Kirim email notifikasi keamanan insiden brute-force secara asinkron
+ * Kirim notifikasi keamanan insiden secara paralel ke Email Administrator DAN Discord Webhook
  */
 export async function sendSecurityAlertEmail(
   data: SecurityIncidentData
 ): Promise<SecurityAlertResult> {
   const recipient =
     process.env.ADMIN_ALERT_EMAIL || 'marhidayah.official@gmail.com';
+  const incidentType: SecurityIncidentType = data.incidentType || 'login_brute_force';
+  const meta = INCIDENT_META[incidentType];
+  const severity = data.severity || meta.defaultSeverity;
+
+  // Deduplikasi alert untuk insiden berulang dari IP & endpoint yang sama dalam 60 detik
+  const now = Date.now();
+  const throttleKey = `${incidentType}:${data.ipAddress}:${data.endpoint || ''}`;
+  if (!data.bypassThrottle && severity !== 'critical') {
+    const lastSent = alertThrottleMap.get(throttleKey) || 0;
+    if (now - lastSent < ALERT_THROTTLE_MS) {
+      const geoQuick: GeoIpInfo = await getIpGeolocation(data.ipAddress).catch(() => ({
+        ip: data.ipAddress,
+        city: '-',
+        region: '-',
+        country: '-',
+        countryCode: '-',
+        isp: '-',
+        org: '-',
+        lat: null,
+        lon: null,
+        mapsUrl: '',
+        isLocal: false,
+      }));
+      return {
+        success: true,
+        throttled: true,
+        recipient,
+        geoInfo: geoQuick,
+      };
+    }
+  }
+  alertThrottleMap.set(throttleKey, now);
+  if (alertThrottleMap.size > 500) {
+    for (const [k, ts] of alertThrottleMap.entries()) {
+      if (now - ts > ALERT_THROTTLE_MS) alertThrottleMap.delete(k);
+    }
+  }
 
   // 1. Ambil informasi geolokasi IP
   const geoInfo = await getIpGeolocation(data.ipAddress);
@@ -274,63 +645,68 @@ export async function sendSecurityAlertEmail(
   });
   const timeFormatted = `${timeFormatter.format(new Date()).replace('.', ':')} WIB`;
 
-  // 3. Bangun HTML Email
-  const htmlContent = buildSecurityAlertHtml(data, geoInfo, timeFormatted, recipient);
+  // 3. Jalankan pengiriman Email & Discord secara paralel
+  const emailPromise = (async (): Promise<{
+    sent: boolean;
+    messageId?: string;
+    error?: string;
+  }> => {
+    const htmlContent = buildSecurityAlertHtml(data, geoInfo, timeFormatted, recipient);
+    const transporter = await createEmailTransporter();
 
-  // 4. Periksa transporter SMTP (Mendukung async Supabase fallback)
-  const transporter = await createEmailTransporter();
+    if (!transporter) {
+      console.warn(
+        `[SECURITY NOTIFICATION] ${incidentType} untuk ${data.targetAccount} dari IP ${geoInfo.ip} (${geoInfo.city}, ${geoInfo.country}). (SMTP belum dikonfigurasi)`
+      );
+      return {
+        sent: false,
+        error: 'SMTP_PASS belum dikonfigurasi di environment variables.',
+      };
+    }
 
-  if (!transporter) {
-    // Mode Simulasi / Logging jika SMTP_PASS belum dimasukkan ke .env
-    console.warn(
-      `[SECURITY NOTIFICATION] Upaya brute-force terdeteksi untuk akun ${data.targetAccount} dari IP ${geoInfo.ip} (${geoInfo.city}, ${geoInfo.country}). Peta: ${geoInfo.mapsUrl}. (SMTP belum dikonfigurasi)`
-    );
+    try {
+      const fromAddress =
+        process.env.SMTP_FROM ||
+        `"Keamanan Portal MAS Raudlatul Hidayah" <${process.env.SMTP_USER || process.env.GMAIL_USER || 'info@masraudlatulhidayah.sch.id'}>`;
 
-    return {
-      success: false,
-      recipient,
-      geoInfo,
-      error: 'SMTP_PASS belum dikonfigurasi di environment variables (.env.local). Laporan dicatat di log sistem.',
-    };
-  }
+      const subjectPrefix =
+        incidentType === 'mass_registration' || incidentType === 'honeypot_bot'
+          ? '[PERINGATAN SPAM REGISTRASI] Aktivitas Pendaftaran Massal Diblokir'
+          : incidentType === 'global_register_surge'
+          ? '[DARURAT KEAMANAN] Surge Guard Pendaftaran Portal Diaktifkan'
+          : `[${severity.toUpperCase()} SECURITY] ${meta.discordTitle}`;
 
-  // 5. Kirim Email melalui Nodemailer
-  try {
-    const fromAddress =
-      process.env.SMTP_FROM ||
-      `"Keamanan Portal MAS Raudlatul Hidayah" <${process.env.SMTP_USER || process.env.GMAIL_USER || 'info@masraudlatulhidayah.sch.id'}>`;
+      const info = await transporter.sendMail({
+        from: fromAddress,
+        replyTo: 'info@masraudlatulhidayah.sch.id',
+        to: recipient,
+        subject: `${subjectPrefix} (${geoInfo.city || 'Indonesia'})`,
+        text: `PERINGATAN KEAMANAN MA RAUDLATUL HIDAYAH\n\nJenis Insiden: ${incidentType}\nSeverity: ${severity.toUpperCase()}\nEndpoint: ${data.endpoint || '-'}\nTarget: ${data.targetAccount}\nAktor: ${data.actor || 'Eksternal'}\nAlamat IP: ${geoInfo.ip}\nLokasi: ${geoInfo.city}, ${geoInfo.region}, ${geoInfo.country}\nKoordinat: ${geoInfo.lat}, ${geoInfo.lon}\nPeta Google Maps: ${geoInfo.mapsUrl}\nPenyedia Jaringan: ${geoInfo.isp}\nWaktu: ${timeFormatted}\nTindakan: ${data.actionTaken || meta.statusBadge}\nCatatan: ${data.summaryNote || meta.bannerDesc}`,
+        html: htmlContent,
+      });
 
-    const subjectPrefix =
-      data.incidentType === 'mass_registration' || data.incidentType === 'honeypot_bot'
-        ? '[PERINGATAN SPAM REGISTRASI] Aktivitas Pendaftaran Massal Diblokir'
-        : data.incidentType === 'global_register_surge'
-        ? '[DARURAT KEAMANAN] Surge Guard Pendaftaran Portal Diaktifkan'
-        : '[PERINGATAN KEAMANAN] Percobaan Masuk Tidak Sah Terdeteksi';
+      console.log(`[SECURITY NOTIFICATION] Email peringatan terkirim ke ${recipient}. MessageId: ${info.messageId}`);
+      return { sent: true, messageId: info.messageId };
+    } catch (err: any) {
+      console.error('[SECURITY NOTIFICATION] Gagal mengirim email alert:', err);
+      return {
+        sent: false,
+        error: err?.message || 'Gagal menghubungi server email SMTP',
+      };
+    }
+  })();
 
-    const info = await transporter.sendMail({
-      from: fromAddress,
-      replyTo: 'info@masraudlatulhidayah.sch.id',
-      to: recipient,
-      subject: `${subjectPrefix} (${geoInfo.city || 'Indonesia'})`,
-      text: `PERINGATAN KEAMANAN MA RAUDLATUL HIDAYAH\n\nJenis Insiden: ${data.incidentType || 'login_brute_force'}\nTarget: ${data.targetAccount}\nAlamat IP: ${geoInfo.ip}\nLokasi: ${geoInfo.city}, ${geoInfo.region}, ${geoInfo.country}\nKoordinat: ${geoInfo.lat}, ${geoInfo.lon}\nPeta Google Maps: ${geoInfo.mapsUrl}\nPenyedia Jaringan: ${geoInfo.isp}\nWaktu: ${timeFormatted}\nCatatan: ${data.summaryNote || 'Akses penyerang telah diblokir otomatis oleh sistem pertahanan.'}`,
-      html: htmlContent,
-    });
+  const discordPromise = sendDiscordSecurityEmbed(data, geoInfo, timeFormatted);
 
-    console.log(`[SECURITY NOTIFICATION] Email peringatan terkirim ke ${recipient}. MessageId: ${info.messageId}`);
+  const [emailRes, discordRes] = await Promise.all([emailPromise, discordPromise]);
 
-    return {
-      success: true,
-      messageId: info.messageId,
-      recipient,
-      geoInfo,
-    };
-  } catch (err: any) {
-    console.error('[SECURITY NOTIFICATION] Gagal mengirim email alert:', err);
-    return {
-      success: false,
-      recipient,
-      geoInfo,
-      error: err.message || 'Gagal menghubungi server email SMTP',
-    };
-  }
+  return {
+    success: emailRes.sent,
+    messageId: emailRes.messageId,
+    recipient,
+    discordSent: discordRes.sent,
+    discordError: discordRes.error,
+    geoInfo,
+    error: emailRes.error,
+  };
 }

@@ -4,7 +4,9 @@ import path from 'path';
 import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
 import { deleteStorageFile } from '@/lib/storageHelper';
 import { requireAuth } from '@/lib/auth';
-import { checkEndpointRateLimit } from '@/lib/rateLimiter';
+import { checkEndpointRateLimit, extractClientIp } from '@/lib/rateLimiter';
+import { parseUserAgent } from '@/lib/deviceParser';
+import { sendSecurityAlertEmail } from '@/lib/securityMailer';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -55,13 +57,24 @@ function verifyFileSignature(buf: Buffer): { mime: string; ext: string } | null 
 export async function POST(request: Request) {
   try {
     // 0. Proteksi Batas Frekuensi Unggah Berkas (Anti Storage Flood / DoS)
-    const cfIp = request.headers.get('cf-connecting-ip');
-    const forwarded = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
+    const clientIp = extractClientIp(request);
+    const ua = request.headers.get('user-agent') || '';
+    const deviceInfo = parseUserAgent(ua);
 
     const rateCheck = checkEndpointRateLimit(clientIp, 'upload', 20, 10 * 60);
     if (!rateCheck.allowed) {
+      sendSecurityAlertEmail({
+        incidentType: 'malicious_file_upload',
+        severity: 'medium',
+        endpoint: '/api/upload',
+        method: 'POST',
+        targetAccount: 'Storage Upload Flood',
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '429 Upload Rate Limit',
+      }).catch(() => {});
+
       return NextResponse.json(
         {
           success: false,
@@ -134,6 +147,19 @@ export async function POST(request: Request) {
     // Verifikasi Magic Bytes (File Signature): Tolak file palsu atau executable tersembunyi
     const detectedType = verifyFileSignature(buffer);
     if (!detectedType) {
+      sendSecurityAlertEmail({
+        incidentType: 'malicious_file_upload',
+        severity: 'high',
+        endpoint: '/api/upload',
+        method: 'POST',
+        targetAccount: `Berkas Ditolak (${buffer.length} bytes)`,
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '400 Magic-Bytes Rejected',
+        summaryNote: 'Percobaan unggah file dengan signature/header bukan gambar asli atau PDF (potensi webshell/skrip terselubung).',
+      }).catch(() => {});
+
       return NextResponse.json(
         {
           success: false,

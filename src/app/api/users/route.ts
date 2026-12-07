@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { requireAuth, hashPassword, verifyPassword, isDeveloperSession } from '@/lib/auth';
+import { extractClientIp } from '@/lib/rateLimiter';
+import { parseUserAgent } from '@/lib/deviceParser';
+import { sendSecurityAlertEmail } from '@/lib/securityMailer';
 import {
   readUsers,
   writeUsers,
@@ -26,9 +29,9 @@ function sanitizeUser(u: UserAccountItem) {
   return sanitized;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   // Hanya Administrator yang berhak mengelola direktori pengguna dan melihat sesi login
-  const auth = await requireAuth(['admin']);
+  const auth = await requireAuth(['admin'], request);
   if (!auth.authorized) {
     return auth.response!;
   }
@@ -68,10 +71,14 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(['admin']);
+  const auth = await requireAuth(['admin'], request);
   if (!auth.authorized) {
     return auth.response!;
   }
+  const clientIp = extractClientIp(request);
+  const ua = request.headers.get('user-agent') || '';
+  const deviceInfo = parseUserAgent(ua);
+  const actorLabel = `${auth.session?.username || 'admin'} (${auth.session?.email || '-'})`;
 
   try {
     const body = await request.json();
@@ -104,6 +111,21 @@ export async function POST(request: Request) {
     const requestedPerms = Array.isArray(body.permissions) ? body.permissions : null;
 
     if (!isCallerDev && (requestedRole === 'admin' || (requestedPerms && requestedPerms.includes('users')))) {
+      sendSecurityAlertEmail({
+        incidentType: 'privilege_escalation_attempt',
+        severity: 'critical',
+        endpoint: '/api/users',
+        method: 'POST',
+        targetAccount: cleanEmail,
+        actor: actorLabel,
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '403 Forbidden (Cegah Buat Admin)',
+        summaryNote: `${actorLabel} mencoba membuat akun Administrator baru (${cleanEmail}) tanpa otorisasi Developer Utama.`,
+        bypassThrottle: true,
+      }).catch(() => {});
+
       return NextResponse.json(
         {
           success: false,
@@ -171,6 +193,23 @@ export async function POST(request: Request) {
     await unrevokeUserAccounts([newUser.id, newUser.email, newUser.username]);
     await writeUsers(users);
 
+    if (newUser.role === 'admin' || newUser.permissions.includes('users')) {
+      sendSecurityAlertEmail({
+        incidentType: 'sensitive_account_change',
+        severity: 'critical',
+        endpoint: '/api/users',
+        method: 'POST',
+        targetAccount: `${newUser.name} (${newUser.email})`,
+        actor: actorLabel,
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: `Akun ${newUser.role.toUpperCase()} Dibuat`,
+        summaryNote: `Akun berhak akses tinggi (${newUser.role.toUpperCase()}) baru ditambahkan: ${newUser.email}.`,
+        bypassThrottle: true,
+      }).catch(() => {});
+    }
+
     return NextResponse.json({
       success: true,
       message: `Akun "${newUser.name}" berhasil ditambahkan dengan peran ${newUser.role.toUpperCase()}.`,
@@ -185,10 +224,14 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAuth(['admin']);
+  const auth = await requireAuth(['admin'], request);
   if (!auth.authorized) {
     return auth.response!;
   }
+  const clientIp = extractClientIp(request);
+  const ua = request.headers.get('user-agent') || '';
+  const deviceInfo = parseUserAgent(ua);
+  const actorLabel = `${auth.session?.username || 'admin'} (${auth.session?.email || '-'})`;
 
   try {
     const body = await request.json();
@@ -265,6 +308,21 @@ export async function PATCH(request: Request) {
 
     // Guard 1: Akun Developer Utama tidak pernah boleh diubah oleh siapa pun kecuali dirinya sendiri
     if (isTargetDev && !isCallerDev) {
+      sendSecurityAlertEmail({
+        incidentType: 'privilege_escalation_attempt',
+        severity: 'critical',
+        endpoint: '/api/users',
+        method: 'PATCH',
+        targetAccount: targetUser.email,
+        actor: actorLabel,
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '403 Forbidden (Ubah Developer Diblokir)',
+        summaryNote: `${actorLabel} mencoba memodifikasi/mengganti sandi Akun Developer Utama (${targetUser.email}).`,
+        bypassThrottle: true,
+      }).catch(() => {});
+
       return NextResponse.json(
         { success: false, message: 'Akses Ditolak: Akun Developer Utama hanya dapat dikelola oleh Developer itu sendiri.' },
         { status: 403 }
@@ -274,6 +332,21 @@ export async function PATCH(request: Request) {
     // Guard 2: Non-Developer Admin dilarang mengubah akun Admin lain atau mempromosikan peran Admin
     if (!isCallerDev) {
       if (targetUser.role === 'admin' && !isSameUser) {
+        sendSecurityAlertEmail({
+          incidentType: 'privilege_escalation_attempt',
+          severity: 'critical',
+          endpoint: '/api/users',
+          method: 'PATCH',
+          targetAccount: targetUser.email,
+          actor: actorLabel,
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Forbidden (Ubah Admin Lain Diblokir)',
+          summaryNote: `${actorLabel} mencoba mengubah data/sandi akun Administrator lain (${targetUser.email}).`,
+          bypassThrottle: true,
+        }).catch(() => {});
+
         return NextResponse.json(
           {
             success: false,
@@ -284,6 +357,21 @@ export async function PATCH(request: Request) {
       }
 
       if (role && role === 'admin' && targetUser.role !== 'admin') {
+        sendSecurityAlertEmail({
+          incidentType: 'privilege_escalation_attempt',
+          severity: 'critical',
+          endpoint: '/api/users',
+          method: 'PATCH',
+          targetAccount: targetUser.email,
+          actor: actorLabel,
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Forbidden (Promosi Admin Diblokir)',
+          summaryNote: `${actorLabel} mencoba mempromosikan "${targetUser.email}" ke peran Administrator.`,
+          bypassThrottle: true,
+        }).catch(() => {});
+
         return NextResponse.json(
           { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang dapat mengangkat Administrator baru.' },
           { status: 403 }
@@ -291,6 +379,21 @@ export async function PATCH(request: Request) {
       }
 
       if (Array.isArray(permissions) && permissions.includes('users') && !targetUser.permissions?.includes('users')) {
+        sendSecurityAlertEmail({
+          incidentType: 'privilege_escalation_attempt',
+          severity: 'critical',
+          endpoint: '/api/users',
+          method: 'PATCH',
+          targetAccount: targetUser.email,
+          actor: actorLabel,
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: '403 Forbidden (Izin Users Diblokir)',
+          summaryNote: `${actorLabel} mencoba memberi izin modul Pengguna kepada "${targetUser.email}".`,
+          bypassThrottle: true,
+        }).catch(() => {});
+
         return NextResponse.json(
           { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang dapat memberikan hak kelola pengguna.' },
           { status: 403 }
@@ -320,6 +423,21 @@ export async function PATCH(request: Request) {
       // Admin non-Developer yang mengubah sandi akunnya sendiri wajib verifikasi sandi lama
       if (!isCallerDev && isSameUser && targetUser.password) {
         if (!currentPassword || !verifyPassword(String(currentPassword).trim(), targetUser.password)) {
+          sendSecurityAlertEmail({
+            incidentType: 'privilege_escalation_attempt',
+            severity: 'critical',
+            endpoint: '/api/users',
+            method: 'PATCH',
+            targetAccount: targetUser.email,
+            actor: actorLabel,
+            ipAddress: clientIp,
+            userAgent: ua,
+            deviceInfo: deviceInfo.display,
+            actionTaken: '403 Forbidden (Sandi Lama Salah)',
+            summaryNote: `Percobaan ganti sandi akun ${targetUser.email} gagal karena verifikasi sandi lama tidak cocok.`,
+            bypassThrottle: true,
+          }).catch(() => {});
+
           return NextResponse.json(
             { success: false, message: 'Kata sandi lama wajib diisi dengan benar sebelum mengganti kata sandi akun Anda sendiri.' },
             { status: 403 }
@@ -364,6 +482,25 @@ export async function PATCH(request: Request) {
         });
         await writeSessions(updatedSessions);
       } catch {}
+
+      if (cleanNewPassword || targetUser.role === 'admin' || updatedUser.role === 'admin') {
+        sendSecurityAlertEmail({
+          incidentType: 'sensitive_account_change',
+          severity: 'critical',
+          endpoint: '/api/users',
+          method: 'PATCH',
+          targetAccount: `${updatedUser.name} (${updatedUser.email})`,
+          actor: actorLabel,
+          ipAddress: clientIp,
+          userAgent: ua,
+          deviceInfo: deviceInfo.display,
+          actionTaken: cleanNewPassword ? 'Kata Sandi Diubah + Sesi Lama Diputus' : 'Status / Peran Akun Diubah',
+          summaryNote: cleanNewPassword
+            ? `Kata sandi untuk ${updatedUser.email} (${updatedUser.role}) baru saja diubah oleh ${actorLabel}. Semua cookie sesi sebelumnya telah dinonaktifkan.`
+            : `Status/peran akun ${updatedUser.email} diubah oleh ${actorLabel} (status: ${updatedUser.status}, role: ${updatedUser.role}).`,
+          bypassThrottle: true,
+        }).catch(() => {});
+      }
     }
 
     return NextResponse.json({
@@ -382,10 +519,14 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = await requireAuth(['admin']);
+  const auth = await requireAuth(['admin'], request);
   if (!auth.authorized) {
     return auth.response!;
   }
+  const clientIp = extractClientIp(request);
+  const ua = request.headers.get('user-agent') || '';
+  const deviceInfo = parseUserAgent(ua);
+  const actorLabel = `${auth.session?.username || 'admin'} (${auth.session?.email || '-'})`;
 
   try {
     const { searchParams } = new URL(request.url);
@@ -415,6 +556,21 @@ export async function DELETE(request: Request) {
     }
 
     if (targetUser.role === 'admin' && !isDeveloperSession(auth.session)) {
+      sendSecurityAlertEmail({
+        incidentType: 'privilege_escalation_attempt',
+        severity: 'critical',
+        endpoint: '/api/users',
+        method: 'DELETE',
+        targetAccount: targetUser.email,
+        actor: actorLabel,
+        ipAddress: clientIp,
+        userAgent: ua,
+        deviceInfo: deviceInfo.display,
+        actionTaken: '403 Forbidden (Hapus Admin Diblokir)',
+        summaryNote: `${actorLabel} mencoba menghapus akun Administrator (${targetUser.email}).`,
+        bypassThrottle: true,
+      }).catch(() => {});
+
       return NextResponse.json(
         { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang berhak menghapus akun Administrator.' },
         { status: 403 }
