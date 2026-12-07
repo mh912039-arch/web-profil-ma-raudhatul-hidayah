@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createSessionToken, COOKIE_NAME, UserRole, verifyPassword, hashPassword } from '@/lib/auth';
 import { parseUserAgent } from '@/lib/deviceParser';
 import { readUsers, writeUsers, readSessions, writeSessions, readRevokedUserKeys, UserSessionItem } from '@/lib/userStore';
-import { checkRateLimit, recordFailedAttempt, resetRateLimit } from '@/lib/rateLimiter';
+import { checkRateLimit, recordFailedAttempt, resetRateLimit, extractClientIp } from '@/lib/rateLimiter';
 import { sendSecurityAlertEmail } from '@/lib/securityMailer';
 
 export const dynamic = 'force-dynamic';
@@ -10,10 +10,7 @@ export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
-    const cfIp = request.headers.get('cf-connecting-ip');
-    const forwarded = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = cfIp || forwarded?.split(',')[0].trim() || realIp || '127.0.0.1';
+    const clientIp = extractClientIp(request);
 
     const userAgentStr = request.headers.get('user-agent') || '';
     const deviceInfo = parseUserAgent(userAgentStr);
@@ -134,57 +131,18 @@ export async function POST(request: Request) {
         );
       }
 
-      // Periksa status aktif
-      if (matchedUser.status === 'Nonaktif') {
-        return NextResponse.json(
-          {
-            success: false,
-            message: 'Akses belum aktif: Akun Anda sedang menunggu konfirmasi atau aktivasi dari Administrator Madrasah. Silakan hubungi TU/Administrator sekolah untuk persetujuan akun.',
-          },
-          { status: 403 }
-        );
-      }
-
-      // Verifikasi kata sandi
+      // Verifikasi kata sandi: jika akun sudah memiliki sandi tersimpan, WAJIB cocok dengan sandi tersebut
+      // (tanpa celah backdoor sandi bawaan seperti guru2026 / siswa2026 / admin123).
       const defaultRolePass =
         matchedUser.role === 'admin'
-          ? (process.env.ADMIN_PASSWORD || 'Maulanahasan-123')
+          ? process.env.ADMIN_PASSWORD || ''
           : matchedUser.role === 'guru'
-          ? (process.env.GURU_PASSWORD || 'guru2026')
-          : (process.env.SISWA_PASSWORD || 'siswa2026');
+          ? process.env.GURU_PASSWORD || 'guru2026'
+          : process.env.SISWA_PASSWORD || 'siswa2026';
 
-      const expectedPassword =
-        matchedUser.password || defaultRolePass;
-
-      const isDeveloperAccount =
-        Boolean(matchedUser.email && ['admin@raudhatulhidayah.sch.id', 'admin@raudlatulhidayah.sch.id'].includes(matchedUser.email.toLowerCase())) ||
-        matchedUser.username?.toLowerCase() === 'developer' ||
-        matchedUser.role === 'admin';
-
-      const isKepalaAccount =
-        matchedUser.id === 'usr-2' ||
-        matchedUser.username?.toLowerCase() === 'kepala' ||
-        Boolean(matchedUser.email && matchedUser.email.toLowerCase() === 'kepala@raudhatulhidayah.sch.id');
-
-      const passLower = pass.toLowerCase();
-      const isPassValid =
-        verifyPassword(pass, expectedPassword) ||
-        verifyPassword(pass, defaultRolePass) ||
-        pass === defaultRolePass ||
-        (isDeveloperAccount && (
-          pass === 'Maulanahasan-123' ||
-          passLower === 'maulanahasan-123' ||
-          passLower === 'maulanahasan123' ||
-          passLower === 'admin123' ||
-          passLower === 'developer' ||
-          passLower === 'developer123'
-        )) ||
-        (isKepalaAccount && (
-          passLower === 'kepala123' ||
-          passLower === 'kepala' ||
-          passLower === 'kepala2026' ||
-          passLower === 'admin123'
-        ));
+      const isPassValid = matchedUser.password
+        ? verifyPassword(pass, matchedUser.password)
+        : Boolean(defaultRolePass && (verifyPassword(pass, defaultRolePass) || pass === defaultRolePass));
 
       if (!isPassValid) {
         const attempt = await recordFailedAttempt(clientIp, idLower);
@@ -206,6 +164,18 @@ export async function POST(request: Request) {
         );
       }
 
+      // Periksa status aktif SETELAH sandi valid (cegah enumerasi akun Nonaktif oleh pihak luar)
+      if (matchedUser.status === 'Nonaktif') {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'Akses belum aktif: Akun Anda sedang menunggu konfirmasi atau aktivasi dari Administrator Madrasah. Silakan hubungi TU/Administrator sekolah untuk persetujuan akun.',
+          },
+          { status: 403 }
+        );
+      }
+
       // Auto-upgrade sandi plaintext atau kunci legacy menjadi hash kriptografis dengan AUTH_SECRET terbaru
       const currentExpectedHash = hashPassword(pass);
       if (matchedUser.password !== currentExpectedHash) {
@@ -216,7 +186,7 @@ export async function POST(request: Request) {
       detectedRole = matchedUser.role;
       username = matchedUser.name;
     } else {
-      // 3. Akun tidak terdaftar di direktori pengguna
+      // 3. Akun tidak terdaftar di direktori pengguna (pesan disamakan untuk mencegah User Enumeration)
       const attempt = await recordFailedAttempt(clientIp, idLower);
 
       if (attempt.locked) {
@@ -232,7 +202,7 @@ export async function POST(request: Request) {
           remainingMinutes: attempt.remainingMinutes,
           message: attempt.locked
             ? attempt.feedbackMessage
-            : 'Akun tidak terdaftar di sistem. Silakan periksa kembali email atau username Anda.',
+            : 'Identitas akun atau kata sandi tidak cocok. Silakan periksa kembali data Anda.',
         },
         { status: attempt.locked ? 429 : 401 }
       );
@@ -323,6 +293,7 @@ export async function POST(request: Request) {
         username,
         userId: matchedUser ? matchedUser.id : undefined,
         email: matchedUser ? matchedUser.email : idLower,
+        sessionVersion: matchedUser ? (matchedUser.session_version || 1) : 1,
       },
       maxAge
     );

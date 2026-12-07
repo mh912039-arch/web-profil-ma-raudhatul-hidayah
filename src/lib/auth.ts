@@ -10,6 +10,7 @@ export interface SessionData {
   username: string;
   userId?: string;
   email?: string;
+  sessionVersion?: number;
   exp: number;
 }
 
@@ -17,7 +18,7 @@ const COOKIE_NAME = 'mrh_session';
 const SECRET_KEY =
   process.env.AUTH_SECRET ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  '95a2a3b25af85f157e36c920e53534571a2ab3624d3bb4917db722e64d137d91';
+  '';
 
 /**
  * Buat signed token aman berbasis HMAC-SHA256
@@ -126,9 +127,6 @@ export async function validateSessionUser(
 ): Promise<{ valid: boolean; reason?: 'no_session' | 'account_revoked' | 'account_deleted' | 'account_disabled' | 'verification_failed' }> {
   if (!session) return { valid: false, reason: 'no_session' };
 
-  // Akun Developer Utama selalu sah demi keamanan dan pemulihan darurat sistem
-  if (isDeveloperSession(session)) return { valid: true };
-
   try {
     const revokedKeys = await readRevokedUserKeys();
 
@@ -145,7 +143,7 @@ export async function validateSessionUser(
       return { valid: false, reason: 'account_revoked' };
     }
 
-    // 2. Cek apakah akun masih ada di direktori pengguna aktif
+    // 2. Cek apakah akun masih ada di direktori pengguna aktif dan versi sesi masih valid
     const users = await readUsers();
     const activeUser = users.find((u) => {
       if (sessUserId && u.id.toLowerCase() === sessUserId) return true;
@@ -155,11 +153,20 @@ export async function validateSessionUser(
     });
 
     if (!activeUser) {
+      // Hanya izinkan fallback darurat Developer jika record usr-1 memang belum ada di direktori
+      if (isDeveloperSession(session)) return { valid: true };
       return { valid: false, reason: 'account_deleted' };
     }
 
     if (activeUser.status === 'Nonaktif') {
       return { valid: false, reason: 'account_disabled' };
+    }
+
+    // Cek invalidasi paksa ketika sandi akun diubah atau sesi dicabut
+    const requiredVersion = activeUser.session_version || 1;
+    const tokenVersion = session.sessionVersion || 1;
+    if (tokenVersion < requiredVersion) {
+      return { valid: false, reason: 'account_revoked' };
     }
 
     return { valid: true };

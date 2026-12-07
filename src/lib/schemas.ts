@@ -120,3 +120,46 @@ export const ppdbRegistrationSchema = z.object({
 });
 
 export type PpdbRegistrationInput = z.infer<typeof ppdbRegistrationSchema>;
+
+/**
+ * Skema Validasi Formulir Registrasi Mandiri Portal (/masuk & /login)
+ * Mencegah spam massal, akun palsu, kata sandi lemah, dan bypass bot.
+ */
+export const registerFormSchema = z.object({
+  name: z
+    .string('Nama lengkap wajib diisi.')
+    .trim()
+    .min(3, 'Nama lengkap minimal terdiri dari 3 karakter.')
+    .max(100, 'Nama lengkap maksimal 100 karakter.'),
+  email: z
+    .string('Alamat email wajib diisi.')
+    .trim()
+    .email('Format alamat email tidak valid.')
+    .max(100, 'Alamat email maksimal 100 karakter.'),
+  password: z
+    .string('Kata sandi wajib diisi.')
+    .trim()
+    .min(8, 'Kata sandi wajib diisi minimal 8 karakter demi keamanan akun.')
+    .max(72, 'Kata sandi maksimal 72 karakter.'),
+  role: z.enum(['guru', 'siswa'], 'Pendaftaran publik hanya diperuntukkan bagi Dewan Guru atau Siswa dan Siswi.'),
+  nip_nisn: z
+    .string()
+    .trim()
+    .max(30, 'NIP/NUPTK/NISN maksimal 30 karakter.')
+    .optional()
+    .nullable(),
+  note: z
+    .string()
+    .trim()
+    .max(200, 'Keterangan/mata pelajaran/kelas maksimal 200 karakter.')
+    .optional()
+    .nullable(),
+  // Cloudflare Turnstile CAPTCHA token
+  turnstileToken: z.string().optional().nullable(),
+  // Anti-Bot Honeypot fields
+  hp_website: z.string().optional(),
+  bot_field: z.string().optional(),
+  website: z.string().optional(),
+});
+
+export type RegisterFormInput = z.infer<typeof registerFormSchema>;

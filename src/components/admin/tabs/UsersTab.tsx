@@ -1361,8 +1361,16 @@ export const UsersTab: React.FC<UsersTabProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     {rateLimits
                       .filter((r) => r.lockedUntil && r.lockedUntil > serverTime)
-                      .map((item) => {
+                      .map((item: any) => {
                         const remainingMin = Math.ceil((item.lockedUntil - serverTime) / 60000);
+                        const typeLabel =
+                          item.type === 'ip'
+                            ? 'Alamat IP'
+                            : item.type === 'register'
+                            ? 'Blokir Daftar'
+                            : item.type === 'global'
+                            ? 'Surge Global'
+                            : 'Akun';
                         return (
                           <div
                             key={item.key}
@@ -1374,12 +1382,14 @@ export const UsersTab: React.FC<UsersTabProps> = ({
                                   {item.target}
                                 </span>
                                 <span className="text-[10px] font-bold px-2 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-200 uppercase">
-                                  {item.type === 'ip' ? 'Alamat IP' : 'Akun'}
+                                  {typeLabel}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1">
-                                <Clock className="w-3 h-3 text-amber-600" />
-                                <span>Terkunci {remainingMin} menit ({item.attempts}x salah)</span>
+                                <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                                <span className="truncate">
+                                  Terkunci {remainingMin} menit ({item.attempts}x percobaan)
+                                </span>
                               </div>
                             </div>
                             <button

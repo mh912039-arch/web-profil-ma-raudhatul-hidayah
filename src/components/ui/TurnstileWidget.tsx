@@ -38,6 +38,7 @@ interface TurnstileWidgetProps {
   theme?: 'light' | 'dark' | 'auto';
   action?: string;
   appearance?: 'always' | 'execute' | 'interaction-only';
+  size?: 'normal' | 'compact' | 'flexible';
 }
 
 export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
@@ -48,6 +49,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
   theme = 'light',
   action,
   appearance = 'always',
+  size = 'normal',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -106,7 +108,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
         const id = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           theme,
-          size: 'normal',
+          size,
           appearance,
           action,
           callback: (token: string) => {
@@ -174,7 +176,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
         } catch (_) {}
       }
     };
-  }, [siteKey, theme, action, appearance, isVisible, retryCount]);
+  }, [siteKey, theme, action, appearance, size, isVisible, retryCount]);
 
   const handleManualRetry = () => {
     setHasError(false);

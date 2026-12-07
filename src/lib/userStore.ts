@@ -20,6 +20,8 @@ export interface UserAccountItem {
   last_seen?: string;
   nip_nisn?: string;
   note?: string;
+  session_version?: number;
+  password_changed_at?: string;
 }
 
 export function isUserOnline(user: UserAccountItem): boolean {
@@ -298,6 +300,8 @@ export async function writeUsers(data: UserAccountItem[]): Promise<void> {
       last_seen: u.last_seen,
       nip_nisn: u.nip_nisn,
       note: u.note,
+      session_version: u.session_version,
+      password_changed_at: u.password_changed_at,
     };
   }
 

@@ -4,71 +4,63 @@ import { readUsers, writeUsers, readSessions, writeSessions } from '@/lib/userSt
 
 export async function POST(request: Request) {
   try {
-    let bodyUserId: string | null = null;
-    let bodyUsername: string | null = null;
+    // Hanya terima identitas dari session cookie terverifikasi (cegah manipulasi logout akun lain)
+    const session = await getServerSession(request);
+    const targetUserId = session?.userId || null;
+    const targetUsername = session?.username || null;
+    const targetEmail = session?.email || null;
 
-    try {
-      const body = await request.json();
-      if (body) {
-        bodyUserId = body.userId || null;
-        bodyUsername = body.username || null;
-      }
-    } catch {}
+    if (session) {
+      // 1. Perbarui status pengguna menjadi offline di Supabase & local
+      try {
+        const users = await readUsers();
+        let updated = false;
 
-    const session = await getServerSession();
-    const targetUserId = session?.userId || bodyUserId;
-    const targetUsername = session?.username || bodyUsername;
-    const targetEmail = session?.email;
+        for (const u of users) {
+          const match =
+            (targetUserId && u.id === targetUserId) ||
+            (targetEmail && u.email.toLowerCase() === targetEmail.toLowerCase()) ||
+            (targetUsername && (u.username?.toLowerCase() === targetUsername.toLowerCase() || u.name === targetUsername));
 
-    // 1. Perbarui status pengguna menjadi offline di Supabase & local
-    try {
-      const users = await readUsers();
-      let updated = false;
-
-      for (const u of users) {
-        const match =
-          (targetUserId && u.id === targetUserId) ||
-          (targetEmail && u.email.toLowerCase() === targetEmail.toLowerCase()) ||
-          (targetUsername && (u.username?.toLowerCase() === targetUsername.toLowerCase() || u.name === targetUsername));
-
-        if (match) {
-          u.is_online = false;
-          u.last_seen = undefined;
-          updated = true;
-          break;
+          if (match) {
+            u.is_online = false;
+            u.last_seen = undefined;
+            updated = true;
+            break;
+          }
         }
-      }
 
-      if (updated) {
-        await writeUsers(users);
-      }
-    } catch (err) {
-      console.warn('Gagal memperbarui status offline pengguna:', err);
-    }
-
-    // 2. Tandai sesi pengguna sebagai kadaluarsa (expired) di Supabase & local
-    try {
-      const sessions = await readSessions();
-      let sessUpdated = false;
-
-      const newSessions = sessions.map((s) => {
-        const match =
-          (targetUserId && s.user_id === targetUserId) ||
-          (targetEmail && s.email.toLowerCase() === targetEmail.toLowerCase()) ||
-          (targetUsername && s.user_name === targetUsername);
-
-        if (match && s.status === 'active') {
-          sessUpdated = true;
-          return { ...s, status: 'expired' as const };
+        if (updated) {
+          await writeUsers(users);
         }
-        return s;
-      });
-
-      if (sessUpdated) {
-        await writeSessions(newSessions);
+      } catch (err) {
+        console.warn('Gagal memperbarui status offline pengguna:', err);
       }
-    } catch (err) {
-      console.warn('Gagal memperbarui status sesi:', err);
+
+      // 2. Tandai sesi pengguna sebagai kadaluarsa (expired) di Supabase & local
+      try {
+        const sessions = await readSessions();
+        let sessUpdated = false;
+
+        const newSessions = sessions.map((s) => {
+          const match =
+            (targetUserId && s.user_id === targetUserId) ||
+            (targetEmail && s.email.toLowerCase() === targetEmail.toLowerCase()) ||
+            (targetUsername && s.user_name === targetUsername);
+
+          if (match && s.status === 'active') {
+            sessUpdated = true;
+            return { ...s, status: 'expired' as const };
+          }
+          return s;
+        });
+
+        if (sessUpdated) {
+          await writeSessions(newSessions);
+        }
+      } catch (err) {
+        console.warn('Gagal memperbarui status sesi:', err);
+      }
     }
 
     const response = NextResponse.json({

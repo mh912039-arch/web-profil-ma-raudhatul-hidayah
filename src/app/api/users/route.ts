@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuth, hashPassword, isDeveloperSession } from '@/lib/auth';
+import crypto from 'crypto';
+import { requireAuth, hashPassword, verifyPassword, isDeveloperSession } from '@/lib/auth';
 import {
   readUsers,
   writeUsers,
@@ -83,19 +84,62 @@ export async function POST(request: Request) {
     }
 
     const users = await readUsers();
+    const cleanEmail = body.email.trim().toLowerCase();
+    const cleanUsername = (body.username?.trim().toLowerCase() || cleanEmail.split('@')[0]);
 
-    const defaultPass = body.role === 'admin' ? 'admin123' : body.role === 'siswa' ? 'siswa2026' : 'guru2026';
+    const duplicate = users.find(
+      (u) =>
+        (u.email && u.email.toLowerCase() === cleanEmail) ||
+        (u.username && u.username.toLowerCase() === cleanUsername)
+    );
+    if (duplicate) {
+      return NextResponse.json(
+        { success: false, message: `Email "${cleanEmail}" atau username "${cleanUsername}" sudah digunakan oleh akun "${duplicate.name}".` },
+        { status: 409 }
+      );
+    }
+
+    const requestedRole = body.role || 'guru';
+    const isCallerDev = isDeveloperSession(auth.session);
+    const requestedPerms = Array.isArray(body.permissions) ? body.permissions : null;
+
+    if (!isCallerDev && (requestedRole === 'admin' || (requestedPerms && requestedPerms.includes('users')))) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Akses Ditolak: Hanya Akun Developer Utama yang berhak membuat akun Administrator atau memberikan hak akses modul Pengguna.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const rawPassword = typeof body.password === 'string' ? body.password.trim() : '';
+    if (requestedRole === 'admin' && rawPassword.length < 8) {
+      return NextResponse.json(
+        { success: false, message: 'Kata sandi untuk akun Administrator wajib diisi minimal 8 karakter.' },
+        { status: 400 }
+      );
+    }
+
+    if (rawPassword && rawPassword.length < 8) {
+      return NextResponse.json(
+        { success: false, message: 'Kata sandi pengguna minimal terdiri dari 8 karakter.' },
+        { status: 400 }
+      );
+    }
+
+    const defaultPass = body.role === 'siswa' ? 'siswa2026' : 'guru2026';
     const newUser: UserAccountItem = {
-      id: body.id || `usr-${Date.now()}`,
+      id: body.id || `usr-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
       name: body.name.trim(),
-      email: body.email.trim().toLowerCase(),
-      username: body.username?.trim().toLowerCase() || body.email.split('@')[0],
-      password: hashPassword((body.password || defaultPass).trim()),
-      role: body.role || 'guru',
+      email: cleanEmail,
+      username: cleanUsername,
+      password: hashPassword(rawPassword || defaultPass),
+      role: requestedRole,
       status: body.status || 'Aktif',
-      permissions: Array.isArray(body.permissions)
-        ? body.permissions
-        : body.role === 'admin'
+      permissions: requestedPerms
+        ? requestedPerms
+        : requestedRole === 'admin'
         ? [
             'overview',
             'ppdb',
@@ -114,6 +158,8 @@ export async function POST(request: Request) {
           ]
         : ['schedules', 'classes', 'calendar', 'articles', 'achievements'],
       created_at: new Date().toISOString(),
+      password_changed_at: new Date().toISOString(),
+      session_version: 1,
       last_login: 'Belum pernah login',
       last_device: 'Belum ada data',
       last_device_type: 'desktop',
@@ -156,19 +202,43 @@ export async function PATCH(request: Request) {
         );
       }
       const sessions = await readSessions();
-      const updatedSessions = sessions.map((s) =>
-        s.id === body.session_id ? { ...s, status: 'expired' as const } : s
-      );
+      let revokedTarget: UserSessionItem | undefined;
+      const updatedSessions = sessions.map((s) => {
+        if (s.id === body.session_id) {
+          revokedTarget = s;
+          return { ...s, status: 'expired' as const };
+        }
+        return s;
+      });
       await writeSessions(updatedSessions);
+
+      // Invalidasi cookie JWT yang sudah terbit dengan menaikkan session_version
+      if (revokedTarget) {
+        const users = await readUsers();
+        let bumped = false;
+        for (const u of users) {
+          const match =
+            (revokedTarget.user_id && u.id === revokedTarget.user_id) ||
+            (revokedTarget.email && u.email && u.email.toLowerCase() === revokedTarget.email.toLowerCase());
+          if (match) {
+            u.session_version = (u.session_version || 1) + 1;
+            u.is_online = false;
+            bumped = true;
+          }
+        }
+        if (bumped) {
+          await writeUsers(users);
+        }
+      }
 
       return NextResponse.json({
         success: true,
-        message: 'Sesi login perangkat berhasil diputuskan.',
+        message: 'Sesi login perangkat berhasil diputuskan dan token sebelumnya dinonaktifkan.',
       });
     }
 
     // 2. Aksi Update Akun Pengguna & Hak Akses
-    const { id, role, status, permissions, name, email, username, password } = body;
+    const { id, role, status, permissions, name, email, username, password, currentPassword } = body;
     if (!id) {
       return NextResponse.json(
         { success: false, message: 'ID pengguna wajib disertakan.' },
@@ -186,25 +256,121 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const targetUser = users[idx];
+    const isCallerDev = isDeveloperSession(auth.session);
+    const isTargetDev = isDeveloperSession(targetUser);
+    const isSameUser =
+      Boolean(auth.session?.userId && auth.session.userId === targetUser.id) ||
+      Boolean(auth.session?.email && targetUser.email && auth.session.email.toLowerCase() === targetUser.email.toLowerCase());
+
+    // Guard 1: Akun Developer Utama tidak pernah boleh diubah oleh siapa pun kecuali dirinya sendiri
+    if (isTargetDev && !isCallerDev) {
+      return NextResponse.json(
+        { success: false, message: 'Akses Ditolak: Akun Developer Utama hanya dapat dikelola oleh Developer itu sendiri.' },
+        { status: 403 }
+      );
+    }
+
+    // Guard 2: Non-Developer Admin dilarang mengubah akun Admin lain atau mempromosikan peran Admin
+    if (!isCallerDev) {
+      if (targetUser.role === 'admin' && !isSameUser) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Akses Ditolak: Anda tidak memiliki izin untuk mengubah kata sandi atau hak akses akun Administrator lain. Hubungi Developer Utama.',
+          },
+          { status: 403 }
+        );
+      }
+
+      if (role && role === 'admin' && targetUser.role !== 'admin') {
+        return NextResponse.json(
+          { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang dapat mengangkat Administrator baru.' },
+          { status: 403 }
+        );
+      }
+
+      if (Array.isArray(permissions) && permissions.includes('users') && !targetUser.permissions?.includes('users')) {
+        return NextResponse.json(
+          { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang dapat memberikan hak kelola pengguna.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const cleanNewPassword = password && String(password).trim() !== '' && !String(password).startsWith('h256:')
+      ? String(password).trim()
+      : '';
+
+    if (cleanNewPassword) {
+      if (cleanNewPassword.length < 8) {
+        return NextResponse.json(
+          { success: false, message: 'Kata sandi baru minimal harus terdiri dari 8 karakter.' },
+          { status: 400 }
+        );
+      }
+
+      if (['admin123', 'guru2026', 'siswa2026', 'developer', 'developer123', 'password', '12345678'].includes(cleanNewPassword.toLowerCase())) {
+        return NextResponse.json(
+          { success: false, message: 'Kata sandi tersebut terlalu lemah/umum dan diblokir oleh sistem keamanan.' },
+          { status: 400 }
+        );
+      }
+
+      // Admin non-Developer yang mengubah sandi akunnya sendiri wajib verifikasi sandi lama
+      if (!isCallerDev && isSameUser && targetUser.password) {
+        if (!currentPassword || !verifyPassword(String(currentPassword).trim(), targetUser.password)) {
+          return NextResponse.json(
+            { success: false, message: 'Kata sandi lama wajib diisi dengan benar sebelum mengganti kata sandi akun Anda sendiri.' },
+            { status: 403 }
+          );
+        }
+      }
+    }
+
+    const shouldBumpSession = Boolean(cleanNewPassword) || (status && status !== targetUser.status) || (role && role !== targetUser.role);
+    const nextSessionVersion = shouldBumpSession ? (targetUser.session_version || 1) + 1 : (targetUser.session_version || 1);
+
     const updatedUser: UserAccountItem = {
-      ...users[idx],
+      ...targetUser,
       ...(name ? { name: name.trim() } : {}),
       ...(email ? { email: email.trim().toLowerCase() } : {}),
       ...(username ? { username: username.trim() } : {}),
       ...(role ? { role } : {}),
       ...(status ? { status } : {}),
-      ...(password && String(password).trim() !== '' && !String(password).startsWith('h256:')
-        ? { password: hashPassword(String(password).trim()) }
+      ...(cleanNewPassword
+        ? {
+            password: hashPassword(cleanNewPassword),
+            password_changed_at: new Date().toISOString(),
+          }
         : {}),
+      session_version: nextSessionVersion,
       ...(Array.isArray(permissions) ? { permissions } : {}),
     };
 
     users[idx] = updatedUser;
     await writeUsers(users);
 
+    // Jika kata sandi / status / role berubah, matikan seluruh sesi login lama pengguna tersebut
+    if (shouldBumpSession) {
+      try {
+        const sessions = await readSessions();
+        const tEmail = targetUser.email?.toLowerCase();
+        const updatedSessions = sessions.map((s) => {
+          const isMatch =
+            (s.user_id && s.user_id === targetUser.id) ||
+            (tEmail && s.email && s.email.toLowerCase() === tEmail);
+          return isMatch && s.status === 'active' ? { ...s, status: 'expired' as const } : s;
+        });
+        await writeSessions(updatedSessions);
+      } catch {}
+    }
+
     return NextResponse.json({
       success: true,
-      message: `Hak akses untuk "${updatedUser.name}" berhasil diperbarui.`,
+      message: cleanNewPassword
+        ? `Kata sandi dan hak akses "${updatedUser.name}" berhasil diperbarui. Seluruh sesi login lama telah diputuskan otomatis.`
+        : `Hak akses untuk "${updatedUser.name}" berhasil diperbarui.`,
       user: sanitizeUser(updatedUser),
     });
   } catch (err: any) {
@@ -245,6 +411,13 @@ export async function DELETE(request: Request) {
       return NextResponse.json(
         { success: false, message: 'Pengguna tidak ditemukan atau sudah dihapus.' },
         { status: 404 }
+      );
+    }
+
+    if (targetUser.role === 'admin' && !isDeveloperSession(auth.session)) {
+      return NextResponse.json(
+        { success: false, message: 'Akses Ditolak: Hanya Akun Developer Utama yang berhak menghapus akun Administrator.' },
+        { status: 403 }
       );
     }
 

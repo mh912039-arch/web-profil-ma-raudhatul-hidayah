@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
+import { TurnstileWidget } from '@/components/ui/TurnstileWidget';
 
 interface SchoolPortalLoginProps {
   onLoginSuccess?: (role: 'admin' | 'guru' | 'siswa', username?: string) => void;
@@ -98,11 +99,30 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [isRegSubmitting, setIsRegSubmitting] = useState(false);
   const [regErrorMessage, setRegErrorMessage] = useState('');
+  const [regTurnstileToken, setRegTurnstileToken] = useState('');
+  const [regTurnstileKey, setRegTurnstileKey] = useState(0);
+  const [regHoneypot, setRegHoneypot] = useState('');
+  const [regLockoutSeconds, setRegLockoutSeconds] = useState<number>(0);
   const [regSuccess, setRegSuccess] = useState<{
     name: string;
     roleLabel: string;
     email: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (regLockoutSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setRegLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          setRegErrorMessage('');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [regLockoutSeconds]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,6 +210,7 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (regLockoutSeconds > 0) return;
     setRegErrorMessage('');
 
     if (!regName.trim() || regName.trim().length < 3) {
@@ -202,13 +223,18 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
       return;
     }
 
-    if (!regPassword || regPassword.trim().length < 4) {
-      setRegErrorMessage('Kata sandi wajib diisi minimal 4 karakter.');
+    if (!regPassword || regPassword.trim().length < 8) {
+      setRegErrorMessage('Kata sandi wajib diisi minimal 8 karakter demi keamanan akun.');
       return;
     }
 
     if (regPassword !== regConfirmPassword) {
       setRegErrorMessage('Konfirmasi kata sandi tidak cocok dengan kata sandi di atas.');
+      return;
+    }
+
+    if (!regTurnstileToken) {
+      setRegErrorMessage('Harap selesaikan verifikasi keamanan Cloudflare Turnstile terlebih dahulu.');
       return;
     }
 
@@ -225,12 +251,26 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
           role: regRole,
           nip_nisn: regNipNisn.trim(),
           note: regNote.trim(),
+          turnstileToken: regTurnstileToken,
+          hp_website: regHoneypot,
         }),
       });
 
       const data = await res.json();
 
+      if (res.status === 429 || data.locked) {
+        if (data.remainingSeconds) {
+          setRegLockoutSeconds(Number(data.remainingSeconds));
+        }
+        setRegTurnstileToken('');
+        setRegTurnstileKey((k) => k + 1);
+        setRegErrorMessage(data.message || 'Pendaftaran dari jaringan Anda dibatasi sementara demi keamanan.');
+        return;
+      }
+
       if (!res.ok || !data.success) {
+        setRegTurnstileToken('');
+        setRegTurnstileKey((k) => k + 1);
         setRegErrorMessage(data.message || 'Gagal mengirim pengajuan akun.');
         return;
       }
@@ -248,7 +288,12 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
       setRegNote('');
       setRegPassword('');
       setRegConfirmPassword('');
+      setRegTurnstileToken('');
+      setRegHoneypot('');
+      setRegTurnstileKey((k) => k + 1);
     } catch {
+      setRegTurnstileToken('');
+      setRegTurnstileKey((k) => k + 1);
       setRegErrorMessage('Gagal menghubungi server. Periksa koneksi internet Anda.');
     } finally {
       setIsRegSubmitting(false);
@@ -472,6 +517,8 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                         onClick={() => {
                           setErrorMessage('');
                           setRegErrorMessage('');
+                          setRegTurnstileToken('');
+                          setRegTurnstileKey((k) => k + 1);
                           setAuthMode('register');
                         }}
                         className="text-[#1e3a8a] hover:text-blue-900 font-bold underline underline-offset-2 transition-colors cursor-pointer"
@@ -582,9 +629,10 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                       <input
                         type={showRegPassword ? 'text' : 'password'}
                         required
+                        minLength={8}
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Sandi (Min. 4)"
+                        placeholder="Sandi (Min. 8)"
                         className="w-full pl-3 pr-8 py-3 rounded-2xl border border-slate-200 bg-slate-50/50 text-slate-900 text-xs placeholder:text-slate-400 focus:outline-none focus:border-[#1e3a8a] focus:bg-white focus:ring-4 focus:ring-blue-100/60 transition-all font-mono"
                       />
                       <button
@@ -599,10 +647,40 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                     <input
                       type={showRegPassword ? 'text' : 'password'}
                       required
+                      minLength={8}
                       value={regConfirmPassword}
                       onChange={(e) => setRegConfirmPassword(e.target.value)}
                       placeholder="Ulangi sandi"
                       className="w-full px-3 py-3 rounded-2xl border border-slate-200 bg-slate-50/50 text-slate-900 text-xs placeholder:text-slate-400 focus:outline-none focus:border-[#1e3a8a] focus:bg-white focus:ring-4 focus:ring-blue-100/60 transition-all font-mono"
+                    />
+                  </div>
+
+                  {/* Anti-bot Honeypot Field */}
+                  <div className="sr-only" aria-hidden="true">
+                    <label htmlFor="hp_website_mobile">Website</label>
+                    <input
+                      id="hp_website_mobile"
+                      name="hp_website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={regHoneypot}
+                      onChange={(e) => setRegHoneypot(e.target.value)}
+                    />
+                  </div>
+
+                  {/* Verifikasi Keamanan Cloudflare Turnstile */}
+                  <div className="pt-0.5">
+                    <TurnstileWidget
+                      key={`reg-turnstile-mobile-${regTurnstileKey}`}
+                      action="register"
+                      size="flexible"
+                      onVerify={(token) => {
+                        setRegTurnstileToken(token);
+                        setRegErrorMessage('');
+                      }}
+                      onExpire={() => setRegTurnstileToken('')}
+                      onError={() => setRegTurnstileToken('')}
                     />
                   </div>
 
@@ -615,10 +693,15 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
 
                   <button
                     type="submit"
-                    disabled={isRegSubmitting}
-                    className="w-full py-3.5 rounded-2xl bg-[#1e3a8a] hover:bg-blue-900 active:scale-[0.98] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-blue-900/10 transition-all duration-150 disabled:opacity-60 cursor-pointer"
+                    disabled={isRegSubmitting || regLockoutSeconds > 0}
+                    className="w-full py-3.5 rounded-2xl bg-[#1e3a8a] hover:bg-blue-900 active:scale-[0.98] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-blue-900/10 transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                   >
-                    {isRegSubmitting ? (
+                    {regLockoutSeconds > 0 ? (
+                      <>
+                        <Lock className="w-4 h-4 text-white/80" />
+                        <span>Dibatasi ({formatCountdown(regLockoutSeconds)})</span>
+                      </>
+                    ) : isRegSubmitting ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin text-white" />
                         <span>Mengirim Permohonan...</span>
@@ -900,6 +983,8 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                   onClick={() => {
                     setErrorMessage('');
                     setRegErrorMessage('');
+                    setRegTurnstileToken('');
+                    setRegTurnstileKey((k) => k + 1);
                     setAuthMode('register');
                   }}
                   className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-blue-900 hover:text-blue-700 transition-all cursor-pointer py-1.5 px-3 rounded-xl hover:bg-blue-50 active:scale-95"
@@ -1046,9 +1131,10 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                       <input
                         type={showRegPassword ? 'text' : 'password'}
                         required
+                        minLength={8}
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Min. 4 karakter"
+                        placeholder="Min. 8 karakter"
                         className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800 transition-all font-mono"
                       />
                       <button
@@ -1074,6 +1160,7 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                       <input
                         type={showRegPassword ? 'text' : 'password'}
                         required
+                        minLength={8}
                         value={regConfirmPassword}
                         onChange={(e) => setRegConfirmPassword(e.target.value)}
                         placeholder="Konfirmasi sandi"
@@ -1081,6 +1168,35 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Anti-bot Honeypot Field */}
+                <div className="sr-only" aria-hidden="true">
+                  <label htmlFor="hp_website_desktop">Website</label>
+                  <input
+                    id="hp_website_desktop"
+                    name="hp_website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={regHoneypot}
+                    onChange={(e) => setRegHoneypot(e.target.value)}
+                  />
+                </div>
+
+                {/* Verifikasi Keamanan Cloudflare Turnstile */}
+                <div className="pt-0.5">
+                  <TurnstileWidget
+                    key={`reg-turnstile-desktop-${regTurnstileKey}`}
+                    action="register"
+                    size="flexible"
+                    onVerify={(token) => {
+                      setRegTurnstileToken(token);
+                      setRegErrorMessage('');
+                    }}
+                    onExpire={() => setRegTurnstileToken('')}
+                    onError={() => setRegTurnstileToken('')}
+                  />
                 </div>
 
                 <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200/80 text-[11.5px] text-blue-900 flex items-start gap-2 leading-relaxed">
@@ -1093,10 +1209,15 @@ export const SchoolPortalLogin: React.FC<SchoolPortalLoginProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isRegSubmitting}
-                  className="w-full py-3 rounded-xl bg-blue-900 hover:bg-blue-800 active:scale-[0.98] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-all duration-200 disabled:opacity-60 cursor-pointer"
+                  disabled={isRegSubmitting || regLockoutSeconds > 0}
+                  className="w-full py-3 rounded-xl bg-blue-900 hover:bg-blue-800 active:scale-[0.98] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isRegSubmitting ? (
+                  {regLockoutSeconds > 0 ? (
+                    <>
+                      <Lock className="w-4 h-4 text-slate-300" />
+                      <span>Akses Pendaftaran Dibatasi ({formatCountdown(regLockoutSeconds)})</span>
+                    </>
+                  ) : isRegSubmitting ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
                       <span>Mengirim Permohonan Akun...</span>

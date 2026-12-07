@@ -9,6 +9,18 @@ export interface SecurityIncidentData {
   deviceInfo?: string;
   attemptCount?: number;
   timestamp?: string;
+  incidentType?: 'login_brute_force' | 'mass_registration' | 'honeypot_bot' | 'global_register_surge';
+  summaryNote?: string;
+}
+
+function escapeHtml(text?: string): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export interface SecurityAlertResult {
@@ -31,6 +43,34 @@ function buildSecurityAlertHtml(
   const coordText =
     geo.lat !== null && geo.lon !== null ? `${geo.lat}, ${geo.lon}` : 'Perkiraan Wilayah Kota';
 
+  const incidentMeta: Record<NonNullable<SecurityIncidentData['incidentType']>, { headerTitle: string; statusBadge: string; bannerDesc: string }> = {
+    login_brute_force: {
+      headerTitle: 'Peringatan Percobaan Masuk Tidak Sah',
+      statusBadge: 'Status: Akses Diblokir Otomatis (5 Kali Sandi Salah)',
+      bannerDesc: 'Sistem pertahanan anti-brute force mendeteksi aktivitas mencurigakan yang mencoba mengakses akun portal madrasah Anda. Perangkat penyerang telah dibekukan selama 15 menit.',
+    },
+    mass_registration: {
+      headerTitle: 'Peringatan Spam Pendaftaran Akun Massal',
+      statusBadge: 'Status: Auto-Ban IP Aktif Selama 24 Jam',
+      bannerDesc: 'Sistem mendeteksi percobaan pendaftaran akun berulang dari jaringan ini. Alamat IP pelaku telah dibekukan selama 24 jam penuh dan seluruh akun baru tetap ditahan berstatus Nonaktif.',
+    },
+    honeypot_bot: {
+      headerTitle: 'Serangan Bot Pendaftaran Otomatis Dicegat',
+      statusBadge: 'Status: IP Pelaku Dibekukan Permanen 24 Jam (Jebakan Honeypot)',
+      bannerDesc: 'Skrip otomatis atau bot terdeteksi mencoba mengisi formulir pendaftaran portal. Alamat IP langsung dimasukkan ke daftar blokir 24 jam.',
+    },
+    global_register_surge: {
+      headerTitle: 'Darurat: Lonjakan Pendaftaran Massal (Surge Guard Aktif)',
+      statusBadge: 'Status: Pendaftaran Mandiri Ditutup Sementara 1 Jam',
+      bannerDesc: 'Terdeteksi lonjakan pengajuan akun serentak dari berbagai jaringan dalam waktu singkat. Sistem mengaktifkan mode proteksi sementara selama 60 menit untuk melindungi basis data sekolah.',
+    },
+  };
+
+  const meta = incidentMeta[data.incidentType || 'login_brute_force'];
+  const safeTarget = escapeHtml(data.targetAccount);
+  const safeDevice = escapeHtml(data.deviceInfo || 'Tidak Teridentifikasi');
+  const safeNote = escapeHtml(data.summaryNote);
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -47,17 +87,17 @@ function buildSecurityAlertHtml(
         Sistem Keamanan Portal &bull; MA Raudlatul Hidayah
       </p>
       <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 800; letter-spacing: -0.3px;">
-        Peringatan Percobaan Masuk Tidak Sah
+        ${meta.headerTitle}
       </h1>
     </div>
 
     <!-- Alert Banner -->
     <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 16px 24px; margin: 24px 32px 0 32px; border-radius: 8px;">
       <p style="margin: 0; color: #991b1b; font-size: 13px; font-weight: 700;">
-        Status: Akses Telah Diblokir Otomatis (5 Kali Sandi Salah)
+        ${meta.statusBadge}
       </p>
       <p style="margin: 4px 0 0 0; color: #7f1d1d; font-size: 12.5px;">
-        Sistem pertahanan anti-brute force mendeteksi aktivitas mencurigakan yang mencoba mengakses akun portal madrasah Anda. Perangkat penyerang telah dibekukan selama 15 menit.
+        ${safeNote || meta.bannerDesc}
       </p>
     </div>
 
@@ -71,8 +111,8 @@ function buildSecurityAlertHtml(
       <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 12.5px;">
         <tbody>
           <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 10px 12px; color: #64748b; font-weight: 600; width: 36%;">Akun Target</td>
-            <td style="padding: 10px 12px; color: #0f172a; font-weight: 700; font-family: monospace;">${data.targetAccount}</td>
+            <td style="padding: 10px 12px; color: #64748b; font-weight: 600; width: 36%;">Akun / Target</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 700; font-family: monospace;">${safeTarget}</td>
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9; background-color: #f8fafc;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Waktu Insiden</td>
@@ -96,7 +136,7 @@ function buildSecurityAlertHtml(
           </tr>
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 12px; color: #64748b; font-weight: 600;">Perangkat &amp; Browser</td>
-            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600;">${data.deviceInfo || 'Tidak Teridentifikasi'}</td>
+            <td style="padding: 10px 12px; color: #0f172a; font-weight: 600;">${safeDevice}</td>
           </tr>
         </tbody>
       </table>
@@ -260,12 +300,19 @@ export async function sendSecurityAlertEmail(
       process.env.SMTP_FROM ||
       `"Keamanan Portal MAS Raudlatul Hidayah" <${process.env.SMTP_USER || process.env.GMAIL_USER || 'info@masraudlatulhidayah.sch.id'}>`;
 
+    const subjectPrefix =
+      data.incidentType === 'mass_registration' || data.incidentType === 'honeypot_bot'
+        ? '[PERINGATAN SPAM REGISTRASI] Aktivitas Pendaftaran Massal Diblokir'
+        : data.incidentType === 'global_register_surge'
+        ? '[DARURAT KEAMANAN] Surge Guard Pendaftaran Portal Diaktifkan'
+        : '[PERINGATAN KEAMANAN] Percobaan Masuk Tidak Sah Terdeteksi';
+
     const info = await transporter.sendMail({
       from: fromAddress,
       replyTo: 'info@masraudlatulhidayah.sch.id',
       to: recipient,
-      subject: `[PERINGATAN KEAMANAN] Percobaan Masuk Tidak Sah Terdeteksi (${geoInfo.city || 'Indonesia'})`,
-      text: `PERINGATAN KEAMANAN MA RAUDLATUL HIDAYAH\n\nUpaya masuk tidak sah terdeteksi pada akun ${data.targetAccount}.\nAlamat IP: ${geoInfo.ip}\nLokasi: ${geoInfo.city}, ${geoInfo.region}, ${geoInfo.country}\nKoordinat: ${geoInfo.lat}, ${geoInfo.lon}\nPeta Google Maps: ${geoInfo.mapsUrl}\nPenyedia Jaringan: ${geoInfo.isp}\nWaktu: ${timeFormatted}\nStatus: Akses telah DIBLOKIR sementara selama 15 menit.`,
+      subject: `${subjectPrefix} (${geoInfo.city || 'Indonesia'})`,
+      text: `PERINGATAN KEAMANAN MA RAUDLATUL HIDAYAH\n\nJenis Insiden: ${data.incidentType || 'login_brute_force'}\nTarget: ${data.targetAccount}\nAlamat IP: ${geoInfo.ip}\nLokasi: ${geoInfo.city}, ${geoInfo.region}, ${geoInfo.country}\nKoordinat: ${geoInfo.lat}, ${geoInfo.lon}\nPeta Google Maps: ${geoInfo.mapsUrl}\nPenyedia Jaringan: ${geoInfo.isp}\nWaktu: ${timeFormatted}\nCatatan: ${data.summaryNote || 'Akses penyerang telah diblokir otomatis oleh sistem pertahanan.'}`,
       html: htmlContent,
     });
 
