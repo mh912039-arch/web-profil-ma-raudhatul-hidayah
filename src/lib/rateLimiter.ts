@@ -93,7 +93,7 @@ async function syncFromStorage(forceRefresh = false): Promise<void> {
     const { data: row } = await supabaseAdmin
       .from('teachers_staff')
       .select('education')
-      .eq('code', 'SYS_RATE_LIMIT')
+      .eq('code', 'SYS_LIMIT')
       .maybeSingle();
 
     if (row && row.education) {
@@ -145,19 +145,29 @@ async function syncToStorage(): Promise<void> {
   try {
     const { data: updated, error: supaErr } = await supabaseAdmin
       .from('teachers_staff')
-      .update({ education: JSON.stringify(activeEntries) })
-      .eq('code', 'SYS_RATE_LIMIT')
+      .update({
+        education: JSON.stringify(activeEntries),
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('code', 'SYS_LIMIT')
       .select('id');
 
     if (supaErr || !updated || updated.length === 0) {
-      await supabaseAdmin.from('teachers_staff').insert({
+      const { error: insErr } = await supabaseAdmin.from('teachers_staff').insert({
         name: 'Sistem Proteksi Rate Limit',
-        code: 'SYS_RATE_LIMIT',
+        code: 'SYS_LIMIT',
         category_label: 'Sistem',
-        subject_name: 'Security Rate Limit',
+        subject_name: 'RateLimit',
         education: JSON.stringify(activeEntries),
-        order_no: 9997,
+        order_no: 9991,
+        role: 'system',
+        is_active: true,
+        updated_at: new Date().toISOString(),
       });
+      if (insErr) {
+        console.error('Gagal insert SYS_LIMIT ke Supabase:', insErr.message);
+      }
     }
   } catch (err) {
     console.warn('Gagal menyimpan rate limit ke Supabase:', err);

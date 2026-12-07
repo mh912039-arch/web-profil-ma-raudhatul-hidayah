@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       const { data: dbTeachers } = await supabaseAdmin
         .from('teachers_staff')
         .select('name, subject_name')
-        .not('code', 'in', '("SYS_SCH","SYS_TCH","SYS_CAL","SYS_CLS","SYS_AUTH","SYS_SESS","SYS_SCHIMG","SYS_HOME","SYS_PROF")')
+        .not('code', 'in', '("SYS_SCH","SYS_TCH","SYS_CAL","SYS_CLS","SYS_AUTH","SYS_SESS","SYS_SCHIMG","SYS_HOME","SYS_PROF","SYS_REV","SYS_SMTP","SYS_PUSH","SYS_STAT","SYS_LIMIT","SYS_DISC")')
         .order('order_no', { ascending: true });
 
       if (dbTeachers && Array.isArray(dbTeachers)) {

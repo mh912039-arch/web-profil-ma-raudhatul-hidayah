@@ -205,7 +205,7 @@ export async function getDiscordWebhookConfig(): Promise<{
     const { data } = await supabaseAdmin
       .from('teachers_staff')
       .select('education')
-      .eq('code', 'SYS_DISCORD')
+      .eq('code', 'SYS_DISC')
       .maybeSingle();
 
     if (data?.education) {
@@ -256,13 +256,13 @@ export async function saveDiscordWebhookUrl(webhookUrl: string): Promise<{
         is_active: true,
         updated_at: new Date().toISOString(),
       })
-      .eq('code', 'SYS_DISCORD')
+      .eq('code', 'SYS_DISC')
       .select('id');
 
     if (updErr || !updated || updated.length === 0) {
       const { error: insErr } = await supabaseAdmin.from('teachers_staff').insert({
         name: 'Sistem Webhook Keamanan Discord',
-        code: 'SYS_DISCORD',
+        code: 'SYS_DISC',
         category_label: 'Sistem',
         subject_name: 'Discord Security Webhook',
         education: payload,
